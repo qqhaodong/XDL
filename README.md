@@ -1,2 +1,83 @@
-# XDL
-浏览、下载推特媒体的移动端
+# X 媒体浏览器与下载器 — iOS 端（`ios` 分支）
+
+![iOS](https://img.shields.io/badge/iOS-16.0%2B-blue) ![Xcode](https://img.shields.io/badge/Xcode-Swift5%20%2B%20SwiftUI-orange) ![Player](https://img.shields.io/badge/播放器-MobileVLCKit-purple)
+
+本分支为 **iOS 端独立工程分支**，分支根目录就是完整的 Xcode 工程（`XMediaDownloader.xcodeproj`），克隆拉取 LFS 后可直接用 Xcode 打开构建。
+
+## 分支导航
+- 全量研发资料与双端总览：[`main` 主分支](https://github.com/qqhaodong/XDL/tree/main)
+- iOS 独立工程：[`ios` 分支](https://github.com/qqhaodong/XDL/tree/ios)（当前）
+- HarmonyOS 独立工程：[`harmony` 分支](https://github.com/qqhaodong/XDL/tree/harmony)
+
+## 演示与真机截图
+
+<video src="https://github.com/qqhaodong/XDL/releases/download/v1.0.0/xdl-ios-demo.mp4" controls width="800"></video>
+
+| 4K 横屏原生播放 + 常驻下载按钮 | 播放器内下载提示不打断播放 | 下载后继续播放 |
+| --- | --- | --- |
+| ![横屏](docs/screenshots/ios-player-landscape-download.png) | ![下载提示](docs/screenshots/ios-player-download-toast.png) | ![继续播放](docs/screenshots/ios-player-continue-playing.png) |
+
+完整项目讲解视频（14 分 36 秒 1080p）见主分支 README 或 [直接下载](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/xdl-project-overview.mp4)。
+
+## 核心架构与功能
+- **运行架构**：常驻 `WKWebView` 业务容器（推文 `home`、搜索 `explore` 常驻双槽 + 临时详情/通知容器），共享 7 个 Web 注入 JS（位于 `XMediaDownloader/Web/Resources/Scripts`，源脚本在 `shared/scripts/`）。
+- **解析引擎内置**：`ParseEngine` 原生直连公开解析站 `twittervideodownloader.com` 三步解析 MP4 直链，无需后台服务器与 API Key；Cookie 只在 WebView 与 X 官方域流转，绝不外发解析站。
+- **原生播放器**：
+  - `MobileVLCKit` 解码播放（非网页 `<video>`），`PlayerPresenter` 对前台 keyWindow 顶层 VC 执行 `.fullScreen` 模态展示。
+  - 宽屏视频自动横屏（`UISupportedInterfaceOrientations` 支持横屏 + `requestGeometryUpdate` 旋转窗口 + `PlayerOrientationGate` 门禁），点关闭恢复竖屏。
+  - 控制栏（顶栏、底栏、`✕` 关闭）**永不自动隐藏**，单击也不隐藏。
+  - 蓝色 **`↓ 下载`** 按钮下载当前播放视频，立即入队下载并用播放器内 Toast 提示，不打断播放；另有左边缘滑动返回兜底。
+- **下载与队列**：
+  - D6 默认 `autoDownload = false`（入队暂停），再点同一推文按钮立即恢复同推文暂停任务。
+  - Range 断点续传（服务端返回 200 忽略 Range 自动重下并记录日志）、直链 403 刷新重试、暂停/恢复/导出到系统相册。
+  - 点击下载弹出解析锁与 HUD/Toast 反馈，解析锁防按钮虚拟列表复用卡灰（自动清理全部锁标记）。
+- **本地快照**：支持 `api.x.com/graphql/<id>/<op>` 与 `/i/api/graphql/...` 录制，冷启动首屏拦截 GraphQL 从本地快照回放（0 网络首页刷新），手动刷新走真实网络。
+
+## 目录结构（分支根目录即工程）
+
+```text
+├── XMediaDownloader.xcodeproj/   # Xcode 工程文件
+├── XMediaDownloader/
+│   ├── App/                      # AppDelegate、场景与生命周期
+│   ├── Web/                      # WebContainerManager、JS 桥网关 BridgeGateway、资源加载
+│   ├── Player/                   # PlayerPresenter、PlayerViewController、PlayerSession、MobileVLCKit 封装
+│   ├── Parse/                    # 内置三步解析引擎、HTML 解析与媒体组装
+│   ├── Download/                 # 下载调度、Range 计划、分块流写入与相册导出
+│   ├── Snapshot/                 # 快照索引 SQLite、游标链、分片读取与配额 LRU
+│   ├── Persistence/              # SQLite 封装、设置存储、会话状态存储
+│   ├── Features/                 # 首页/搜索/下载/设置界面与路由协调 RouterCoordinator
+│   └── Resources/                # WebScripts 注入脚本、DDL 与资源
+├── XMediaDownloaderTests/        # XCTest 单元与运行时集成测试（20 项）
+├── Vendor/                       # MobileVLCKit.xcframework（框架二进制走 Git LFS，已剔除 dSYMs）
+├── shared/                       # 双端共享 Web 脚本源码、SQLite DDL 与规范文档
+└── docs/                         # 演示封面与干净真机验证截图
+```
+
+## 快速开始与侧载
+
+### 1. 克隆并拉取 LFS 依赖（必需）
+`MobileVLCKit` 框架二进制（模拟器切片约 120MB）超过 GitHub 单文件 100MB 限制，已存入 Git LFS；仓库**不包含**庞大的 `dSYMs` 调试符号目录（不影响编译和运行）。
+
+```bash
+git lfs install
+git clone -b ios https://github.com/qqhaodong/XDL.git
+cd XDL
+git lfs pull
+open XMediaDownloader.xcodeproj
+```
+
+### 2. 本地编译与测试
+- 环境：macOS + Xcode，部署目标 **iOS 16.0+**。
+- 模拟器测试：
+  ```bash
+  xcodebuild test -project XMediaDownloader.xcodeproj -scheme XMediaDownloader \
+    -destination 'platform=iOS Simulator,name=iPhone Air'
+  ```
+
+### 3. 侧载安装到自己的 iPhone
+- **方式 A（最简单）**：从 [Release v1.0.0](https://github.com/qqhaodong/XDL/releases/tag/v1.0.0) 下载 **`XMediaDownloader-iOS16-unsigned-latest.ipa`**（已彻底去除签名和描述文件），用你的签名工具（AltStore、Sideloadly、全能签、轻松签）配合你自己的 Apple 开发者证书签名安装。
+- **方式 B（Ad Hoc 脚本）**：主分支 `04-源码工程/x-media-downloader/scripts/build_adhoc_ipa.py` 支持用自有 `.p12` 与 `.mobileprovision` 重签并安装指定 UDID 设备（通过隔离临时 Keychain 签名，不污染系统信任库）。
+
+## 安全与第三方许可
+- 解析与下载均只在 App 内完成，无自建服务器；X Cookie 绝不发往解析站，下载直链不带 Cookie 和跨站 Referer。
+- `Vendor/MobileVLCKit.xcframework` 遵循 **LGPL v2.1**（仓库内已包含其许可证文本）。请在遵守相应许可的前提下使用。
