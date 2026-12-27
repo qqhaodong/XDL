@@ -1,0 +1,2 @@
+# Binary assets via LFS if any exceed GitHub limits
+*.so filter=lfs diff=lfs merge=lfs -text

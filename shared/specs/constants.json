@@ -1,0 +1,158 @@
+{
+  "schemaVersion": 1,
+  "constantsVersion": "1.1.0-builtin-parse",
+  "urls": {
+    "homeRoot": "https://x.com/home",
+    "exploreRoot": "https://x.com/explore",
+    "notifications": "https://x.com/notifications",
+    "upstreamParseBaseUrl": "https://twittervideodownloader.com",
+    "upstreamHomePath": "/en/",
+    "upstreamDownloadPath": "/download"
+  },
+  "storage": {
+    "iosAlbumName": "x download",
+    "harmonySubDirName": "X download",
+    "harmonyPickerMode": "DOWNLOAD",
+    "partialFileSuffix": ".part",
+    "iosPartialRelativeDir": "Application Support/Downloads/.partial",
+    "harmonyPartialRelativeDir": "download_partial",
+    "iosPlaybackTempRelativeDir": "Caches/PlaybackTemp"
+  },
+  "network": {
+    "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+    "parseUpstreamUserAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "acceptHeaderValue": "*/*",
+    "sendCrossSiteReferer": false,
+    "parseTimeoutSec": 45,
+    "parseConnectTimeoutSec": 10,
+    "parseCacheTtlSec": 240,
+    "upstreamSessionTtlSec": 1200,
+    "parseMinIntervalMs": 1100,
+    "httpRetryBackoffMs": [
+      2000,
+      5000
+    ],
+    "httpRetryMaxCount": 2,
+    "http429DefaultBackoffMs": 8000,
+    "directUrlRefreshMaxRetries": 2,
+    "downloadChunkSizeBytes": 262144,
+    "exportCopyChunkSizeBytes": 524288
+  },
+  "download": {
+    "autoDownloadDefault": false,
+    "defaultQualityDefault": "best",
+    "defaultQualityOptions": [
+      "best",
+      "1080p",
+      "720p",
+      "480p"
+    ],
+    "maxConcurrentDownloadsDefault": 2,
+    "maxConcurrentDownloadsOptions": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "wifiOnlyDefault": false,
+    "progressUiThrottleMs": 500,
+    "progressDbFlushMs": 1000,
+    "activeStatuses": [
+      "queued",
+      "downloading",
+      "paused",
+      "waitingWifi",
+      "preparing",
+      "saving",
+      "pendingAuth"
+    ],
+    "allStatuses": [
+      "queued",
+      "downloading",
+      "paused",
+      "waitingWifi",
+      "preparing",
+      "saving",
+      "pendingAuth",
+      "failed",
+      "completed"
+    ]
+  },
+  "snapshot": {
+    "snapshotSchemaVersion": 1,
+    "snapshotDefaultMaxBytes": 209715200,
+    "snapshotMaxOptionsMb": [
+      100,
+      200,
+      500
+    ],
+    "bridgeInlineMaxBytes": 1200000,
+    "recordChunkChars": 245760,
+    "readChunkChars": 262144,
+    "lookupTimeoutMs": 1500,
+    "readChunkTotalTimeoutMs": 4000,
+    "maxChunksPerTransfer": 64,
+    "maxActiveTransferHandles": 4,
+    "transferHandleTtlSec": 60,
+    "memoryLruMaxPages": 8,
+    "memoryLruMaxBytes": 12582912,
+    "protectedChainTtlSec": 1800,
+    "maxRecordBodyBytes": 8388608
+  },
+  "timing": {
+    "anchorRestoreTimeoutMs": 3000,
+    "anchorLockExtraMs": 500,
+    "anchorRecordThrottleMs": 500,
+    "anchorNotifyDelayMs": 300,
+    "manualRefreshTimeoutMs": 18000,
+    "cookieBackupThrottleMs": 5000,
+    "backgroundAnchorJsTimeoutMs": 1500
+  },
+  "player": {
+    "containerOpenTargetMs": 100,
+    "firstFrameTargetMs": 2000,
+    "networkCachingMs": 1200,
+    "scrollOffsetTolerancePx": 2,
+    "iosEngineName": "MobileVLCKit",
+    "harmonyEngineName": "CcPlayer + Ijk",
+    "squareDefaultOrientation": "portrait"
+  },
+  "performance": {
+    "tabSwitchTargetMs": 150,
+    "coldSnapshotFirstScreenTargetMs": 3000,
+    "imageViewerDecodeTargetLongSide": 2560,
+    "thumbnailMemoryCacheBytes": 33554432,
+    "thumbnailMaxDimensionPx": 320
+  },
+  "bridge": {
+    "protocolVersion": 1,
+    "handlerName": "xdlBridge",
+    "recordChunkSchemaMaxChars": 393216,
+    "tweetUrlMaxChars": 1024,
+    "tweetIdMaxDigits": 25,
+    "itemsArrayMaxCount": 64,
+    "downloadTappedRatePerSec": 4,
+    "mediaTapDedupeWindowMs": 500
+  },
+  "diagnosticsAndSigning": {
+    "diagnosticLogRingSize": 200,
+    "diagnosticLogMaxFileBytes": 262144,
+    "diagnosticSingleMessageMaxChars": 600,
+    "signingWarnAheadDays": 3,
+    "freeAppleIdSigningDays": 7,
+    "signingReminderIdentifiers": [
+      "signing_expire_3d",
+      "signing_expire_1d"
+    ]
+  },
+  "platform": {
+    "iosMinimumVersion": "16.0",
+    "harmonyMinApiVersion": 12
+  },
+  "app": {
+    "bundleIdExample": "com.personal.xdlbrowser",
+    "iosDeploymentTarget": "16.0",
+    "harmonyCompatibleSdk": "5.0.0(12)",
+    "displayName": "XDL 浏览器"
+  }
+}

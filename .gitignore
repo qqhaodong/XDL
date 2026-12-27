@@ -1,0 +1,9 @@
+.DS_Store
+**/.hvigor/
+**/oh_modules/
+**/build/
+**/node_modules/
+.idea/
+*.p12
+*.p7b
+*.keystore
