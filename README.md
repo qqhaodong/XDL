@@ -57,7 +57,7 @@
 | --- | --- | --- |
 | [`XMediaDownloader-iOS16-unsigned-latest.ipa`](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/XMediaDownloader-iOS16-unsigned-latest.ipa) | **纯无签名 IPA**（已剥离主程序与 `MobileVLCKit` 内嵌签名、无描述文件） | 任何人用全能签/轻松签/AltStore/Sideloadly 等自行签名安装（推荐） |
 | [`XMediaDownloader-iOS16-AdHoc-signed.ipa`](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/XMediaDownloader-iOS16-AdHoc-signed.ipa) | 已签 Ad Hoc IPA | 仅可安装在已加入描述文件的指定 iPhone UDID 上（证书有效期至 2027-11） |
-| [`XMediaDownloader-HarmonyOS-signed-com.personal.xdlbrowser.hap`](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/XMediaDownloader-HarmonyOS-signed-com.personal.xdlbrowser.hap) | 调试签名 HAP（包名 `com.personal.xdlbrowser`） | 仅授权指定华为测试机 UDID；可用 HDC `install -r` 覆盖安装 |
+| HarmonyOS 侧载包（调试签名） | 已在指定华为测试机通过 `hdc install -r` 直接侧载完成 | 因调试签名仅绑定测试机 UDID，他人下载也无法安装；其他设备请切到 [`harmony` 分支](https://github.com/qqhaodong/XDL/tree/harmony) 用 DevEco Studio 自行签名构建 |
 
 ---
 
