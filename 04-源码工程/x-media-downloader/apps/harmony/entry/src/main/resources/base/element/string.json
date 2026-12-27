@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "X 专用媒体浏览器与下载器"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "X 媒体浏览器与下载器"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "XDL 浏览器"
+    }
+  ]
+}

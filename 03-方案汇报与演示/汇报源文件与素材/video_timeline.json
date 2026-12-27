@@ -1,0 +1,164 @@
+[
+  {
+    "page": 1,
+    "start_sec": 0.0,
+    "end_sec": 41.11,
+    "voice_sec": 40.01
+  },
+  {
+    "page": 2,
+    "start_sec": 41.11,
+    "end_sec": 80.09,
+    "voice_sec": 37.88
+  },
+  {
+    "page": 3,
+    "start_sec": 80.09,
+    "end_sec": 98.54,
+    "voice_sec": 17.35
+  },
+  {
+    "page": 4,
+    "start_sec": 98.54,
+    "end_sec": 147.94,
+    "voice_sec": 48.3
+  },
+  {
+    "page": 5,
+    "start_sec": 147.94,
+    "end_sec": 207.96,
+    "voice_sec": 58.92
+  },
+  {
+    "page": 6,
+    "start_sec": 207.96,
+    "end_sec": 267.9,
+    "voice_sec": 58.84
+  },
+  {
+    "page": 7,
+    "start_sec": 267.9,
+    "end_sec": 311.02,
+    "voice_sec": 42.02
+  },
+  {
+    "page": 8,
+    "start_sec": 311.02,
+    "end_sec": 328.55,
+    "voice_sec": 16.43
+  },
+  {
+    "page": 9,
+    "start_sec": 328.55,
+    "end_sec": 379.29,
+    "voice_sec": 49.64
+  },
+  {
+    "page": 10,
+    "start_sec": 379.29,
+    "end_sec": 424.83,
+    "voice_sec": 44.44
+  },
+  {
+    "page": 11,
+    "start_sec": 424.83,
+    "end_sec": 477.43,
+    "voice_sec": 51.5
+  },
+  {
+    "page": 12,
+    "start_sec": 477.43,
+    "end_sec": 534.97,
+    "voice_sec": 56.44
+  },
+  {
+    "page": 13,
+    "start_sec": 534.97,
+    "end_sec": 588.25,
+    "voice_sec": 52.18
+  },
+  {
+    "page": 14,
+    "start_sec": 588.25,
+    "end_sec": 634.89,
+    "voice_sec": 45.54
+  },
+  {
+    "page": 15,
+    "start_sec": 634.89,
+    "end_sec": 699.0,
+    "voice_sec": 63.01
+  },
+  {
+    "page": 16,
+    "start_sec": 699.0,
+    "end_sec": 772.77,
+    "voice_sec": 72.67
+  },
+  {
+    "page": 17,
+    "start_sec": 772.77,
+    "end_sec": 791.98,
+    "voice_sec": 18.11
+  },
+  {
+    "page": 18,
+    "start_sec": 791.98,
+    "end_sec": 846.99,
+    "voice_sec": 53.91
+  },
+  {
+    "page": 19,
+    "start_sec": 846.99,
+    "end_sec": 918.64,
+    "voice_sec": 70.55
+  },
+  {
+    "page": 20,
+    "start_sec": 918.64,
+    "end_sec": 990.13,
+    "voice_sec": 70.39
+  },
+  {
+    "page": 21,
+    "start_sec": 990.13,
+    "end_sec": 1047.17,
+    "voice_sec": 55.94
+  },
+  {
+    "page": 22,
+    "start_sec": 1047.17,
+    "end_sec": 1125.45,
+    "voice_sec": 77.18
+  },
+  {
+    "page": 23,
+    "start_sec": 1125.45,
+    "end_sec": 1142.26,
+    "voice_sec": 15.71
+  },
+  {
+    "page": 24,
+    "start_sec": 1142.26,
+    "end_sec": 1212.34,
+    "voice_sec": 68.98
+  },
+  {
+    "page": 25,
+    "start_sec": 1212.34,
+    "end_sec": 1296.33,
+    "voice_sec": 82.89
+  },
+  {
+    "page": 26,
+    "start_sec": 1296.33,
+    "end_sec": 1349.89,
+    "voice_sec": 52.46
+  },
+  {
+    "page": 27,
+    "start_sec": 1349.89,
+    "end_sec": 1379.77,
+    "voice_sec": 27.13
+  }
+]

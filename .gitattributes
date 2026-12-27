@@ -1,0 +1,2 @@
+*.pptx filter=lfs diff=lfs merge=lfs -text
+**/MobileVLCKit.framework/MobileVLCKit filter=lfs diff=lfs merge=lfs -text

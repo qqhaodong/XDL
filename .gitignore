@@ -1,0 +1,23 @@
+.DS_Store
+**/.DS_Store
+# Build caches & outputs
+**/.hvigor/
+**/oh_modules/
+**/node_modules/
+**/build/
+**/DerivedData/
+**/xcuserdata/
+*.xcuserstate
+# Debug symbol bundles (~900MB, not needed to build/run)
+**/dSYMs/
+# Release binaries kept in GitHub Releases (see 05-安装包与发布产物/README.md)
+/04-源码工程/x-media-downloader/dist/
+# Raw verification screenshots (may contain personal timeline covers; curated clean ones are in docs/screenshots/)
+/04-源码工程/x-media-downloader/verification/
+# 438MB intermediate TTS audio segments (final narrated MP4 is included in 03-方案汇报与演示/)
+/03-方案汇报与演示/汇报源文件与素材/audio/
+# Signing secrets never go to public repo
+*.p12
+*.p7b
+*.mobileprovision
+*.keystore
