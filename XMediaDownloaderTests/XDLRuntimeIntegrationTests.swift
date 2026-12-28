@@ -9,6 +9,53 @@ import MobileVLCKit
 @MainActor
 final class XDLRuntimeIntegrationTests: XCTestCase {
 
+    func testPlayerToggleCanRecognizeAlongsideVLCSingleTap() throws {
+        let session = PlayerSession(items: [], initialVideoIndex: 1)
+        let player = PlayerViewController(session: session, onClosed: {})
+        defer { player.closeOnce() }
+        let taps = (player.view.gestureRecognizers ?? []).compactMap { $0 as? UITapGestureRecognizer }
+        let toggle = try XCTUnwrap(taps.first { $0.delegate === player && $0.numberOfTapsRequired == 1 })
+        let seek = try XCTUnwrap(taps.first { $0.delegate === player && $0.numberOfTapsRequired == 2 })
+        // VLC adds a single tap to the player's root view after the first video frame.
+        let videoTap = UITapGestureRecognizer()
+        player.view.addGestureRecognizer(videoTap)
+        XCTAssertTrue(player.gestureRecognizer(toggle, shouldRecognizeSimultaneouslyWith: videoTap))
+        XCTAssertFalse(player.gestureRecognizer(toggle, shouldRecognizeSimultaneouslyWith: seek))
+        XCTAssertFalse(player.gestureRecognizer(seek, shouldRecognizeSimultaneouslyWith: videoTap))
+        let child = UIView()
+        player.view.addSubview(child)
+        child.addGestureRecognizer(videoTap)
+        XCTAssertFalse(player.gestureRecognizer(toggle, shouldRecognizeSimultaneouslyWith: videoTap))
+    }
+
+    private final class PlayerTouch: UITouch {
+        var count = 1
+        override var tapCount: Int { count }
+    }
+
+    func testHiddenPlayerControlsClaimTheWholeTapSequence() throws {
+        let session = PlayerSession(items: [], initialVideoIndex: 1)
+        session.controlsVisible = false
+        let player = PlayerViewController(session: session, onClosed: {})
+        defer { player.closeOnce() }
+        let taps = (player.view.gestureRecognizers ?? []).compactMap { $0 as? UITapGestureRecognizer }
+        let toggle = try XCTUnwrap(taps.first { $0.delegate === player && $0.numberOfTapsRequired == 1 })
+        let seek = try XCTUnwrap(taps.first { $0.delegate === player && $0.numberOfTapsRequired == 2 })
+        let touch = PlayerTouch()
+        XCTAssertTrue(player.gestureRecognizer(toggle, shouldReceive: touch))
+        XCTAssertFalse(player.gestureRecognizer(seek, shouldReceive: touch))
+
+        session.controlsVisible = true
+        for count in 2...4 {
+            touch.count = count
+            XCTAssertFalse(player.gestureRecognizer(toggle, shouldReceive: touch))
+            XCTAssertFalse(player.gestureRecognizer(seek, shouldReceive: touch))
+        }
+        touch.count = 1
+        XCTAssertTrue(player.gestureRecognizer(toggle, shouldReceive: touch))
+        XCTAssertTrue(player.gestureRecognizer(seek, shouldReceive: touch))
+    }
+
     // Keep the test records isolated from any existing simulator downloads.
     private func withDownloadFixture(kind: MediaKind, test: (UnifiedMediaItem) async throws -> Void) async throws {
         let router = RouterCoordinator.shared

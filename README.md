@@ -24,7 +24,8 @@
 - **解析引擎内置**：`ParseEngine` 原生直连公开解析站 `twittervideodownloader.com` 三步解析 MP4 直链，无需后台服务器与 API Key；Cookie 只在 WebView 与 X 官方域流转，绝不外发解析站。
 - **原生播放器**：
   - `MobileVLCKit` 解码播放（非网页 `<video>`），`PlayerPresenter` 对前台 keyWindow 顶层 VC 执行 `.fullScreen` 模态展示。
-  - 默认竖屏，手动切换横竖屏；播放中控制栏 3.5 秒自动隐藏，单击画面切换显隐。
+  - 默认竖屏，可手动切换横竖屏。播放中闲置 3.5 秒后控制栏自动隐藏，也可轻点画面隐藏。
+  - 隐藏后轻点画面任意位置即可恢复控制栏，连续点击也只会唤出控件。控件已显示时，双击画面左侧快退 10 秒，双击右侧快进 10 秒。
   - 点击蓝色 **`↓ 下载`** 按钮可下载当前视频。首次下载或确认再次下载后，播放器会立即开始下载并显示提示，不打断播放。支持左边缘滑动返回。
 - **下载与队列**：
   - 推文、播放器和图片查看器会在再次下载已完成的媒体前提示确认。不同清晰度分开判断。多选时统一提示已下载的数量，取消后保留勾选，确认后保留原文件并新增下载任务。
@@ -48,7 +49,7 @@
 │   ├── Persistence/              # SQLite 封装、设置存储、会话状态存储
 │   ├── Features/                 # 首页/搜索/下载/设置界面与路由协调 RouterCoordinator
 │   └── Resources/                # WebScripts 注入脚本、DDL 与资源
-├── XMediaDownloaderTests/        # XCTest 单元与运行时集成测试（24 项）
+├── XMediaDownloaderTests/        # XCTest 单元与运行时集成测试（26 项）
 ├── Vendor/                       # MobileVLCKit.xcframework（框架二进制走 Git LFS，已剔除 dSYMs）
 ├── shared/                       # 双端共享 Web 脚本源码、SQLite DDL 与规范文档
 └── docs/                         # 演示封面与干净真机验证截图

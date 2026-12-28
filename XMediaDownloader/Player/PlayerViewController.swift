@@ -53,6 +53,7 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
 
     private var hideControlsWorkItem: DispatchWorkItem?
     private let controlsAutoHideSeconds: TimeInterval = 3.5
+    private var tapSequenceRevealsControls = false
     private var isDraggingSlider = false
     private var sizePollTimer: Timer?
     private var didStartCloseSequence = false
@@ -306,7 +307,7 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
         gestureHintLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(gestureHintLabel)
 
-        // Keep topBar above video layer and closeButton pinned ABOVE EVERYTHING (direct child of view, never auto-hidden)
+        // The close button sits above the video and follows the controls' visibility.
         view.bringSubviewToFront(topBar)
         closeButton.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(closeButton)
@@ -483,7 +484,6 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
     }
 
     public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        // Only single tap (for controls toggle) is sensitive to control-bar touches; double tap & pan also skip controls
         var v: UIView? = touch.view
         while let cur = v {
             if cur === closeButton || cur === retryButton || cur === errorCloseButton || cur === downloadButton || cur === orientationButton {
@@ -495,7 +495,25 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
             if cur === view { break }
             v = cur.superview
         }
+        if let tap = gestureRecognizer as? UITapGestureRecognizer {
+            // A tap sequence that starts with hidden controls only reveals them.
+            // Don't wait for a double tap or turn the remaining taps into a seek.
+            if touch.tapCount <= 1 { tapSequenceRevealsControls = !session.controlsVisible }
+            if tapSequenceRevealsControls {
+                return tap.numberOfTapsRequired == 1 && touch.tapCount <= 1
+            }
+        }
         return true
+    }
+
+    public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                                  shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        // VLC installs its own single tap on this view when video output starts.
+        // It can otherwise win while our toggle waits for the double-tap recognizer.
+        guard let tap = gestureRecognizer as? UITapGestureRecognizer,
+              let otherTap = other as? UITapGestureRecognizer else { return false }
+        return tap.view === view && otherTap.view === view &&
+            tap.numberOfTapsRequired == 1 && otherTap.numberOfTapsRequired == 1
     }
 
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -1225,6 +1243,13 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
     }
 
     @objc private func doubleTapGesture(_ g: UITapGestureRecognizer) {
+        guard !didStartCloseSequence else { return }
+        // Auto-hide can fire between the two touches.
+        guard session.controlsVisible else {
+            setControlsVisible(true, animated: true)
+            return
+        }
+        scheduleControlsAutoHide()
         let x = g.location(in: view).x
         if x < view.bounds.width / 2 {
             mediaPlayer.jumpBackward(10)
