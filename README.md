@@ -6,10 +6,11 @@
 
 ![Platform](https://img.shields.io/badge/iOS-16.0%2B-blue)
 ![HarmonyOS](https://img.shields.io/badge/HarmonyOS%20NEXT-API%2012%2B-red)
+![Android](https://img.shields.io/badge/Android-10%2B%20%C2%B7%2064--bit-3DDC84)
 ![Architecture](https://img.shields.io/badge/解析引擎-内置%20App%20进程内-brightgreen)
 ![Backend](https://img.shields.io/badge/自建后台-无%20%7C%20无%20API%20Key-lightgrey)
 
-一款专为 **X（原 Twitter）网页** 打造的双平台媒体浏览器与视频/图片下载器，面向 **iOS 个人侧载（iOS 16.0+）** 与 **HarmonyOS 开发者调试签名（工程基线 API 12+，真机 HarmonyOS 7 / API 26 实测）**。
+XDL 支持在 iOS、HarmonyOS 和 Android 上浏览 X（原 Twitter）、播放视频和下载媒体。可在 [v1.1.1 发布页](https://github.com/qqhaodong/XDL/releases/tag/v1.1.1) 获取 iOS 与鸿蒙 1.1.1，以及 Android 1.0.0 的 64 位测试版。
 
 核心理念：**「网页生态承载内容，原生能力接管播放与下载」**——列表、搜索、详情与登录复用 X 官方网页体验；视频播放、文件下载、目录导出与本地快照由原生能力接管。解析引擎直接内置于 App 进程内运行，**没有自建后台服务器、没有远程 Base URL 配置、不需要任何 API Key**。
 
@@ -46,13 +47,14 @@
 本仓库按「**主分支只放研发资料 + 各端独立工程分支存放项目源码**」组织：
 
 - **`main` 分支不放项目源码**，只保留需求、原型、技术方案、汇报演示和安装包说明等研发资料。
-- **项目源码只放在各端分支**：iOS 源码只在 `ios` 分支，HarmonyOS 源码只在 `harmony` 分支。
+- 客户端源码分别位于 `ios`、`harmony` 和 `android` 分支。
 
 | 分支 | 分支链接 | 内容定位 | 获取方式 |
 | --- | --- | --- | --- |
 | **`main`（默认主分支）** | [tree/main](https://github.com/qqhaodong/XDL/tree/main) | **研发资料（不含项目源码）**：需求 PRD、交互原型、技术方案与研发文档、汇报材料与讲解/演示视频、安装包说明 | `git clone https://github.com/qqhaodong/XDL.git` |
 | **`ios`** | [tree/ios](https://github.com/qqhaodong/XDL/tree/ios) | **iOS 端源码与独立工程分支**：分支根目录即为 Xcode 工程（`XMediaDownloader.xcodeproj`），附 `shared/` 共享脚本与 iOS 验证截图 | `git clone -b ios https://github.com/qqhaodong/XDL.git` |
 | **`harmony`** | [tree/harmony](https://github.com/qqhaodong/XDL/tree/harmony) | **HarmonyOS 端源码与独立工程分支**：分支根目录即为 DevEco Studio 工程（`entry/`、`AppScope/`、`oh-package.json5`），内置已同步 JS 资源可直接编译 | `git clone -b harmony https://github.com/qqhaodong/XDL.git` |
+| **`android`** | [tree/android](https://github.com/qqhaodong/XDL/tree/android) | Android 原生工程，支持 Android 10 及以上的 ARM64 和 x86_64 设备 | `git clone -b android https://github.com/qqhaodong/XDL.git` |
 
 > **LFS 提示**：`main` 中的 `*.pptx` 以及 `ios` 分支中的 `MobileVLCKit.framework` 框架二进制使用 Git LFS 管理。拉取对应分支前建议安装 [Git LFS](https://git-lfs.com)（`brew install git-lfs`），或克隆后执行 `git lfs pull`。
 
@@ -60,13 +62,14 @@
 
 ## 📦 安装包直接下载（GitHub Releases）
 
-发布页托管在 **[GitHub Release v1.1.1](https://github.com/qqhaodong/XDL/releases/tag/v1.1.1)**，只保留 **未签名的 iOS 客户端和未签名的鸿蒙客户端** 两个安装包，任何人都可以用自己的证书签名后安装：
+| 平台 | 版本 | 下载 | 安装说明 |
+| --- | --- | --- | --- |
+| iOS 16+ | 1.1.1（202612282054） | [未签名 IPA](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XMediaDownloader-iOS16-unsigned-latest.ipa) | 使用自己的证书签名后安装。 |
+| HarmonyOS NEXT API 12+ | 1.1.1（202612282054） | [未签名 HAP](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XMediaDownloader-HarmonyOS-unsigned-latest.hap) | 在 DevEco Studio 中配置自己的签名后安装。 |
+| Android 10+ · 64 位 | 1.0.0（202612282056） | [可安装测试版 APK](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XMediaDownloader-Android-1.0.0-202612282056-preview.apk) | 使用调试签名，可直接安装测试。 |
+| Android 10+ · 64 位 | 1.0.0（202612282056） | [未签名 APK](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XMediaDownloader-Android-1.0.0-202612282056-unsigned.apk) | 供开发者自行签名。 |
 
-| 文件 | 类型 | 说明 |
-| --- | --- | --- |
-| [`XMediaDownloader-iOS16-unsigned-latest.ipa`](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XMediaDownloader-iOS16-unsigned-latest.ipa) | **未签名 iOS 1.1.1 客户端 IPA**（已剥离主程序与 `MobileVLCKit` 签名、无描述文件） | 适用于 **iOS 16.0+**；用全能签/轻松签/AltStore/Sideloadly 等签名安装 |
-| [`XMediaDownloader-HarmonyOS-unsigned-latest.hap`](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XMediaDownloader-HarmonyOS-unsigned-latest.hap) | **未签名 HarmonyOS 1.1.1 客户端 HAP**（harmony 分支最新源码构建） | 用 DevEco Studio 配置自己的调试签名后安装，或用 HDC 配合签名工具安装 |
-
+[安装指南](05-安装包与发布产物/README.md) · [更新记录及 SHA-256 校验值](https://github.com/qqhaodong/XDL/releases/tag/v1.1.1)
 
 ---
 
@@ -77,8 +80,8 @@
 ```mermaid
 flowchart TB
     U[用户手指操作] --> UI[原生界面与底部四 Tab<br/>推文 · 搜索 · 下载 · 设置]
-    UI --> WV[常驻业务 WebView<br/>iOS WKWebView / 鸿蒙 ArkWeb<br/>加载 X 官方网页与登录态]
-    UI --> NP[原生第三方播放器<br/>iOS MobileVLCKit / 鸿蒙 CcPlayer+Ijk<br/>默认竖屏手动切横屏 · 控制栏自动隐藏/单击切换 · ↓ 下载]
+    UI --> WV[常驻业务 WebView<br/>iOS WKWebView / 鸿蒙 ArkWeb / Android WebView<br/>加载 X 官方网页与登录态]
+    UI --> NP[原生第三方播放器<br/>iOS MobileVLCKit / 鸿蒙 CcPlayer+Ijk / Android LibVLC<br/>默认竖屏手动切横屏 · 控制栏自动隐藏/单击切换 · ↓ 下载]
 
     WV -->|文档开始注入共享脚本<br/>7 个 JS 模块| JS[共享 Web 注入层<br/>00 桥适配 · 10 样式守护 · 15 导航守护<br/>20 卡片与下载按钮 · 30 媒体拦截<br/>40 本地快照 · 50 锚点恢复]
     JS -->|JSBridge（Origin 校验 + 参数校验）| BR[原生桥网关 BridgeGateway]
@@ -87,7 +90,7 @@ flowchart TB
     PE -->|仅公开推文 URL| UP[(公开解析站<br/>twittervideodownloader.com)]
     BR --> DL[原生下载调度与分块下载器<br/>Range 断点续传 · 并发槽控制 · 导出目录]
     DL -->|CDN 直链直连：无 Cookie / 无跨站 Referer| CDN[(X CDN<br/>video.twimg.com / pbs.twimg.com)]
-    BR --> DB[(本地持久层<br/>SQLite / RDB：任务库 + 快照索引 + 会话状态)]
+    BR --> DB[(本地持久层<br/>任务记录、快照索引与会话状态)]
     BR --> SS[本地快照存储<br/>GraphQL 响应离线回放]
 ```
 
@@ -109,9 +112,10 @@ flowchart TB
 - 原生直连 `https://twittervideodownloader.com` 完成三步解析拿到 MP4 变体列表（多清晰度）与图片直链，由原生侧完成超时、重试、HTML 解析与错误分类（超时/解析失败/链接失效/无媒体等）。
 - 会话 Cookie **绝不发给解析站**；发往 `video.twimg.com` / `pbs.twimg.com` 的下载请求**不带 Cookie、不带跨站 Referer**。
 
-### 3. 原生第三方播放器（双端体验一致）
+### 3. 原生播放器
 - **iOS**：`MobileVLCKit`（非网页 `<video>`），全屏模态呈现；默认竖屏打开，横屏完全由用户手动控制，点关闭恢复竖屏。
 - **HarmonyOS**：`@seagazer/ccplayer` + `@ohos/ijkplayer`（`XComponent` 原生渲染面），默认竖屏打开，手动横竖屏选择跨视频切换保持；窗口方向安全恢复。
+- **Android** 使用 LibVLC。手机默认竖屏，播放时可手动旋转，平板浏览时跟随系统方向。
 - **控制栏自动隐藏与单击恢复**：播放中控制栏约 **3.5 秒自动隐藏**，**单击画面即可重新显示**（再次单击也可隐藏）；暂停或播放出错时控制栏保持显示不自动隐藏。
 - **播放器内 `↓ 下载` 按钮**：一键下载当前播放视频（蓝色胶囊），立即开始下载并用内部气泡提示结果，不打断当前播放。
 - **防弹关闭序列**：多重幂等保护 + 独立异常隔离 + 无条件移除定时器兜底，保证任何状态下都能退出回到竖屏首页，绝不卡死。
@@ -119,9 +123,10 @@ flowchart TB
 ### 4. 本地浏览快照（真离线回放，不是“恢复位置再刷新”）
 - 白名单 GraphQL（`HomeTimeline` / `HomeLatestTimeline` / `ExplorePage` / `genericTimelineQuery` / `explorePageQuery` / `SearchTimeline` / `TweetDetail` / `UserTweets`）通过文档开始钩子录制，兼容 **`https://api.x.com/graphql/<id>/<op>` 与旧 `/i/api/graphql/` 路径**；拒绝录制带 `errors` 的错误响应体。
 - **冷启动自动回放**：真机实测 HarmonyOS 在冷启动时通过轻量引导页 + SPA 路由触发客户端 `HomeTimeline` XHR，由本地快照直接应答（`snapshot.lookup hit=true`、`lookupHits=1`、`recordCalls=0`，首页 **0 次网络时间线请求**），随后恢复上次滚动锚点并弹出「已恢复上次浏览内容」提示。
-- 手动点击「刷新」会主动退出快照回放模式、重新拉取真实网络最新数据。
+- 在推文首页点「刷新」可获取新内容。在搜索页点右上角「重置」可退出快照回放并返回 X 探索页。
 
 ### 5. 下载队列、HUD 提示、断点续传与重下确认
+- 「正在下载」右上角的「开始下载」会恢复已暂停的任务并重试下载失败的任务。「全部暂停」会暂停排队和下载中的任务，保留进度。速度显示在总大小后方，百分比固定在进度条右侧。
 - **D6 默认不自动下载红线**：`autoDownload` 默认 `false`，新任务入队为暂停态，不抢占浏览带宽；设置中可开启「是否立即下载」（只影响新任务，不改变已有任务状态）。
 - **点击下载 HUD + iOS 一致提示**：点击下载立即显示非阻塞居中 **HUD 加载浮层**（不拦截任何触摸），**入队完成即消失、超时也消失**（另有 12 秒硬超时兜底自动解锁按钮），随后弹出与 iOS 一致的提示：
   - 未开立即下载：`已加入队列（暂停中），可在下载页手动开始`（带「去下载」跳转）
@@ -166,6 +171,7 @@ XDL/（main 主分支根目录）
 ├── 05-安装包与发布产物/
 │   └── README.md                                # 安装包说明（二进制统一存放于 GitHub Releases）
 └── docs/
+    ├── branding/                                # XDL 应用图标
     ├── screenshots/                             # 精选无隐私敏感的验证截图
     └── videos/                                  # README 演示封面图与演示视频
 ```
@@ -173,6 +179,7 @@ XDL/（main 主分支根目录）
 > **项目源码在哪里？**
 > - iOS 项目源码：[`ios` 分支](https://github.com/qqhaodong/XDL/tree/ios)（分支根目录即 `XMediaDownloader.xcodeproj`）
 > - HarmonyOS 项目源码：[`harmony` 分支](https://github.com/qqhaodong/XDL/tree/harmony)（分支根目录即 DevEco 工程）
+> - [Android 工程及构建说明](https://github.com/qqhaodong/XDL/tree/android)
 
 ### 关于未直接入库的中间产物（透明说明）
 为了保证公开仓库干净、体积合理、不含个人隐私，以下文件未放入 `main` Git 历史，但均有明确去向：
@@ -180,7 +187,7 @@ XDL/（main 主分支根目录）
 - **原始验证截图目录 `verification/`**：部分早期截图包含测试账号真实时间线封面，出于隐私保护仅将精选干净截图放入 `docs/screenshots/`。
 - **`03-方案汇报与演示` 下的 `audio/` 中间 TTS 配音分片（约 438MB）**：属于合成最终讲解视频时的中间素材，最终成品 **`讲解视频.mp4`（40MB）已完整收录**在本目录与 Release 中。
 - **`dSYMs` 调试符号包（约 887MB）与 `build/`、`oh_modules/`、`.hvigor/` 构建缓存**：不属于源码，鸿蒙依赖在 `harmony` 分支通过 `ohpm install` 拉取；`MobileVLCKit` 编译必需的框架二进制在 `ios` 分支通过 **Git LFS** 保留，clone 该分支并拉取 LFS 后即可编译。
-- **打包好的 IPA/HAP 安装包**：统一放在 **[GitHub Releases](https://github.com/qqhaodong/XDL/releases)**，避免 Git 历史膨胀。
+- **打包好的 IPA、HAP 和 APK 安装包**：统一放在 **[GitHub Releases](https://github.com/qqhaodong/XDL/releases)**，避免 Git 历史膨胀。
 
 ---
 
@@ -219,9 +226,23 @@ XDL/（main 主分支根目录）
    hdc install -r entry/build/default/outputs/default/entry-default-signed.hap
    ```
 
+### Android（Android 10 及以上，64 位）
+
+使用 [Android 测试版 APK](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XMediaDownloader-Android-1.0.0-202612282056-preview.apk) 可直接安装。自行构建需要 JDK 17 和 Android SDK 35。
+
+```sh
+git clone -b android https://github.com/qqhaodong/XDL.git
+cd XDL
+./gradlew testDebugUnitTest assemblePreview assembleRelease
+```
+
 ---
 
 ## ✅ 测试与质量验证
+
+本次 iOS 模拟器测试通过 29 项，HarmonyOS 模拟器测试通过 14 项，Android 单元测试通过 6 项。Android 的 Debug、Preview 和 Release 三种构建均通过 Lint 检查。Android 在 ARM64 模拟器验证过，尚未进行真机和真实账号登录验证。
+
+### 既有验证记录
 - **Web 注入层 Playwright E2E（两组全绿）**：验证卡片按钮注入、自动滚动不触发播放/不拉起播放器、`play_blocked` 断言、转发包装与引用卡归属、`api.x.com/graphql` 路径录制与冷启动快照回放命中（`lookupHits=1`、实时网络 GraphQL 请求数为 0）。
 - **iOS XCTest（模拟器 20/20 通过）**：含 MobileVLCKit 播放真实 CDN 流、PlayerPresenter 全屏模态与方向声明、播放器下载按钮在 `autoDownload=false` 下仍立即下载、D6 入队语义与去重红线、快照键与分片等。
 - **HarmonyOS 华为真机全链路验证**：HDC 侧载与进程保活、Cookie 会话恢复、下载按钮注入与点击、HUD 出现/消失与 toast 提示、2MiB Range 分块真实下载落盘 `completed`、原生播放器拉起/下载/关闭、底部四 Tab 与下载列表双分段切换、底部角标与列表同源计数、冷启动本地快照自动回放命中。
