@@ -77,7 +77,7 @@ open XMediaDownloader.xcodeproj
 ### 3. 侧载安装到自己的 iPhone
 Release 中只保留 **未签名 iOS 客户端** 与 **未签名鸿蒙客户端**：
 
-- 下载 [`XMediaDownloader-iOS16-unsigned-latest.ipa`](https://github.com/qqhaodong/XDL/releases/download/v1.1.0/XMediaDownloader-iOS16-unsigned-latest.ipa)（已彻底去除签名与描述文件），用你的签名工具（AltStore、Sideloadly、全能签、轻松签）配合你自己的 Apple 开发者证书签名安装。
+- 下载 [`XMediaDownloader-iOS16-unsigned-latest.ipa`](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/XMediaDownloader-iOS16-unsigned-latest.ipa)（已彻底去除签名与描述文件），用你的签名工具（AltStore、Sideloadly、全能签、轻松签）配合你自己的 Apple 开发者证书签名安装。
 - 也可以用主分支 `04-源码工程/x-media-downloader/scripts/build_adhoc_ipa.py` 配合你自己的 `.p12` 与 `.mobileprovision` 编译重签。
 
 ## 安全与第三方许可
