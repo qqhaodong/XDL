@@ -8,6 +8,8 @@ import android.view.*;
 import android.webkit.*;
 import android.widget.*;
 
+import androidx.webkit.JavaScriptReplyProxy;
+import androidx.webkit.WebMessageCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
@@ -239,108 +241,105 @@ final class Browser {
     }
 
     private void installBridge(WebView view) {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
-                || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            a.toast("请更新 Android System WebView 以启用媒体功能");
-            return;
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addWebMessageListener(view, "xdlBridge", ORIGINS, this::onMessage);
+                String init =
+                        "(function(){if(window!==window.top||/^\\/(login|i\\/flow|account|i\\/jf)/.test(location.pathname))return;\n"
+                                + a.scripts()
+                                + "\n"
+                                + "window.xdlBridge.onmessage=function(e){const"
+                                + " r=JSON.parse(e.data);window.__xdlBridgeOnReply(r.id,r)};\n"
+                                + (replay
+                                        ? "window.__XDL__.setSnapshotReplay(true,'"
+                                                + (search ? "explore:default" : "home:foryou")
+                                                + "');"
+                                        : "")
+                                + "\n})();";
+                WebViewCompat.addDocumentStartJavaScript(view, init, ORIGINS);
+                return;
+            }
         }
-        WebViewCompat.addWebMessageListener(
-                view,
-                "xdlBridge",
-                ORIGINS,
-                (v, msg, origin, main, reply) -> {
-                    if (!main
-                            || v != web
-                            || !trusted(origin.toString())
-                            || loginRoute(String.valueOf(v.getUrl()))) return;
-                    try {
-                        String raw = msg.getData();
-                        if (raw == null || raw.length() > 750000) return;
-                        JSONObject env = new JSONObject(raw);
-                        JSONObject p = env.getJSONObject("params");
-                        String method = env.getString("method"), id = env.getString("id");
-                        if (env.optInt("v") != 1 || id.length() > 80) return;
-                        int token = generation;
-                        java.util.function.Consumer<JSONObject> answer =
-                                data -> {
-                                    if (web != v || generation != token) return;
-                                    try {
-                                        reply.postMessage(
-                                                new JSONObject()
-                                                        .put("id", id)
-                                                        .put("ok", true)
-                                                        .put("data", data)
-                                                        .toString());
-                                    } catch (JSONException | RuntimeException ignored) {
-                                    }
-                                };
-                        switch (method) {
-                            case "nav.routeChanged":
-                                String url = p.optString("url");
-                                if (trusted(url)) updateHeader(url);
-                                break;
-                            case "nav.anchorReport":
-                                if (resetting) break;
-                                String ck = p.optString("contextKey");
-                                if ((search && ck.startsWith("explore:"))
-                                        || (root.equals(HOME) && ck.startsWith("home:"))) {
-                                    JSONObject anchor =
-                                            new JSONObject()
-                                                    .put(
-                                                            "scrollTop",
-                                                            Math.max(0, p.optLong("scrollTop")))
-                                                    .put(
-                                                            "anchorOffsetY",
-                                                            p.optDouble("anchorOffsetY", 0))
-                                                    .put(
-                                                            "anchorTweetId",
-                                                            p.optString("anchorTweetId")
-                                                                    .replaceAll("[^0-9]", ""));
-                                    if (!p.optBoolean("scrollLocked"))
-                                        a.prefs
-                                                .edit()
-                                                .putString(anchorKey, anchor.toString())
-                                                .apply();
-                                }
-                                break;
-                            case "nav.openExternal":
-                                a.openBrowser(p.optString("url"));
-                                break;
-                            case "media.downloadTapped":
-                            case "media.videoTapped":
-                            case "media.imageTapped":
-                                if (a.visible(this)) a.media.tap(method, p);
-                                break;
-                            case "snapshot.record":
-                                a.snapshots.record(p);
-                                break;
-                            case "snapshot.lookup":
-                                if (replay) a.snapshots.lookup(p, answer);
-                                else answer.accept(new JSONObject().put("hit", false));
-                                return;
-                            case "snapshot.markFirstScreenReady":
-                                restore();
-                                break;
-                            default:
-                                break;
+        replay = false;
+        a.toast("请更新 Android System WebView 以启用媒体功能");
+    }
+
+    private void onMessage(
+            WebView v, WebMessageCompat msg, Uri origin, boolean main, JavaScriptReplyProxy reply) {
+        if (!main
+                || v != web
+                || !trusted(origin.toString())
+                || loginRoute(String.valueOf(v.getUrl()))) return;
+        try {
+            String raw = msg.getData();
+            if (raw == null || raw.length() > 750000) return;
+            JSONObject env = new JSONObject(raw);
+            JSONObject p = env.getJSONObject("params");
+            String method = env.getString("method"), id = env.getString("id");
+            if (env.optInt("v") != 1 || id.length() > 80) return;
+            int token = generation;
+            java.util.function.Consumer<JSONObject> answer =
+                    data -> {
+                        if (web != v || generation != token) return;
+                        try {
+                            if (WebViewFeature.isFeatureSupported(
+                                    WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                                reply.postMessage(
+                                        new JSONObject()
+                                                .put("id", id)
+                                                .put("ok", true)
+                                                .put("data", data)
+                                                .toString());
+                            }
+                        } catch (JSONException | RuntimeException ignored) {
                         }
-                        answer.accept(new JSONObject());
-                    } catch (JSONException | IllegalArgumentException ignored) {
+                    };
+            switch (method) {
+                case "nav.routeChanged":
+                    String url = p.optString("url");
+                    if (trusted(url)) updateHeader(url);
+                    break;
+                case "nav.anchorReport":
+                    if (resetting) break;
+                    String ck = p.optString("contextKey");
+                    if ((search && ck.startsWith("explore:"))
+                            || (root.equals(HOME) && ck.startsWith("home:"))) {
+                        JSONObject anchor =
+                                new JSONObject()
+                                        .put("scrollTop", Math.max(0, p.optLong("scrollTop")))
+                                        .put("anchorOffsetY", p.optDouble("anchorOffsetY", 0))
+                                        .put(
+                                                "anchorTweetId",
+                                                p.optString("anchorTweetId")
+                                                        .replaceAll("[^0-9]", ""));
+                        if (!p.optBoolean("scrollLocked"))
+                            a.prefs.edit().putString(anchorKey, anchor.toString()).apply();
                     }
-                });
-        String init =
-                "(function(){if(window!==window.top||/^\\/(login|i\\/flow|account|i\\/jf)/.test(location.pathname))return;\n"
-                        + a.scripts()
-                        + "\n"
-                        + "window.xdlBridge.onmessage=function(e){const"
-                        + " r=JSON.parse(e.data);window.__xdlBridgeOnReply(r.id,r)};\n"
-                        + (replay
-                                ? "window.__XDL__.setSnapshotReplay(true,'"
-                                        + (search ? "explore:default" : "home:foryou")
-                                        + "');"
-                                : "")
-                        + "\n})();";
-        WebViewCompat.addDocumentStartJavaScript(view, init, ORIGINS);
+                    break;
+                case "nav.openExternal":
+                    a.openBrowser(p.optString("url"));
+                    break;
+                case "media.downloadTapped":
+                case "media.videoTapped":
+                case "media.imageTapped":
+                    if (a.visible(this)) a.media.tap(method, p);
+                    break;
+                case "snapshot.record":
+                    a.snapshots.record(p);
+                    break;
+                case "snapshot.lookup":
+                    if (replay) a.snapshots.lookup(p, answer);
+                    else answer.accept(new JSONObject().put("hit", false));
+                    return;
+                case "snapshot.markFirstScreenReady":
+                    restore();
+                    break;
+                default:
+                    break;
+            }
+            answer.accept(new JSONObject());
+        } catch (JSONException | IllegalArgumentException ignored) {
+        }
     }
 
     private void restore() {

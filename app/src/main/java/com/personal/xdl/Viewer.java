@@ -2,17 +2,18 @@ package com.personal.xdl;
 
 import static com.personal.xdl.Ui.*;
 
-import android.content.pm.ActivityInfo;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.view.*;
+import android.view.accessibility.AccessibilityManager;
 import android.widget.*;
 
 import org.videolan.libvlc.*;
 import org.videolan.libvlc.util.VLCVideoLayout;
 
 import java.io.*;
+import java.text.NumberFormat;
 import java.util.*;
 
 final class Viewer {
@@ -21,6 +22,7 @@ final class Viewer {
     private final LinearLayout top, bottom;
     private final TextView title, play, time, rate, mute, quality;
     private final ImageView image;
+    private final View touch;
     private final SeekBar seek;
     private final List<MediaItem> items;
     private final List<List<MediaItem>> choices;
@@ -34,10 +36,7 @@ final class Viewer {
     private boolean visible = true, drag, muted, claimed, closed;
     private float zoom = 1f;
     private long resumeAt;
-    private final Runnable hide =
-            () -> {
-                if (player != null && player.isPlaying() && !drag) controls(false);
-            };
+    private final Runnable hide = this::hideIfIdle;
     private final Runnable tick =
             new Runnable() {
                 @Override
@@ -46,7 +45,13 @@ final class Viewer {
                     long pos = Math.max(0, player.getTime()),
                             length = Math.max(0, player.getLength());
                     if (!drag && length > 0) seek.setProgress((int) (pos * 1000 / length));
-                    time.setText(clock(pos) + " / " + clock(length));
+                    time.setText(
+                            a.getString(
+                                    R.string.playback_time,
+                                    pos / 60000,
+                                    pos / 1000 % 60,
+                                    length / 60000,
+                                    length / 1000 % 60));
                     play.setText(player.isPlaying() ? "暂停" : "播放");
                     root.postDelayed(this, 500);
                 }
@@ -81,7 +86,7 @@ final class Viewer {
             player = new MediaPlayer(vlc);
             player.attachViews(surface, null, false, false);
         } else root.addView(image, MATCH, MATCH);
-        View touch = new View(a);
+        touch = new View(a);
         root.addView(touch, MATCH, MATCH);
         gestures(touch);
         top = row(a);
@@ -114,7 +119,7 @@ final class Viewer {
         pad(bottom, 12, 10);
         root.addView(bottom, frame(MATCH, WRAP, Gravity.BOTTOM));
         LinearLayout progress = row(a);
-        time = text(a, "00:00 / 00:00", 12, WHITE, false);
+        time = text(a, a.getString(R.string.playback_time, 0, 0, 0, 0), 12, WHITE, false);
         seek = new SeekBar(a);
         seek.setMax(1000);
         seek.setOnSeekBarChangeListener(
@@ -146,7 +151,7 @@ final class Viewer {
                             if (player.isPlaying()) player.pause();
                             else player.play();
                         });
-        rate = button("1×", this::nextRate);
+        rate = button(rateLabel(), this::nextRate);
         mute = button("静音", this::toggleMute);
         quality = button("画质", this::chooseQuality);
         if (video) {
@@ -154,17 +159,7 @@ final class Viewer {
             tools.addView(rate, wide());
             tools.addView(mute, wide());
             if (local == null) tools.addView(quality, new LinearLayout.LayoutParams(0, WRAP, 1.4f));
-            tools.addView(
-                    button(
-                            "旋转",
-                            () ->
-                                    a.setRequestedOrientation(
-                                            a.getRequestedOrientation()
-                                                            == ActivityInfo
-                                                                    .SCREEN_ORIENTATION_LANDSCAPE
-                                                    ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                                                    : ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)),
-                    wide());
+            tools.addView(button("旋转", a::rotateVideo), wide());
             bottom.addView(tools, MATCH, dp(a, 44));
             player.setEventListener(
                     event -> {
@@ -216,7 +211,11 @@ final class Viewer {
 
     private void show(long at) {
         MediaItem item = items.get(index);
-        title.setText((video ? "推文视频" : "图片") + "  " + (index + 1) + " / " + items.size());
+        title.setText(
+                a.getString(
+                        video ? R.string.video_position : R.string.image_position,
+                        index + 1,
+                        items.size()));
         String url = local == null ? item.url : local.get(index).uri;
         if (!video) {
             resetZoom();
@@ -227,7 +226,7 @@ final class Viewer {
         player.stop();
         closeFd();
         resumeAt = local == null ? at : a.prefs.getLong("pos." + local.get(index).id, 0L);
-        quality.setText(Resolver.height(item) + "p");
+        quality.setText(a.getString(R.string.video_quality, Resolver.height(item)));
         try {
             Media m;
             if (local != null) {
@@ -264,7 +263,7 @@ final class Viewer {
     private void nextRate() {
         rateIndex = (rateIndex + 1) % rates.length;
         player.setRate(rates[rateIndex]);
-        rate.setText(rates[rateIndex] + "×");
+        rate.setText(rateLabel());
     }
 
     private void toggleMute() {
@@ -280,12 +279,25 @@ final class Viewer {
         show(0);
     }
 
-    private static String clock(long ms) {
-        return String.format(Locale.ROOT, "%02d:%02d", ms / 60000, ms / 1000 % 60);
+    private String rateLabel() {
+        Locale locale = a.getResources().getConfiguration().getLocales().get(0);
+        return a.getString(
+                R.string.playback_rate, NumberFormat.getInstance(locale).format(rates[rateIndex]));
+    }
+
+    private void hideIfIdle() {
+        if (player != null
+                && player.isPlaying()
+                && !drag
+                && !a.getSystemService(AccessibilityManager.class).isTouchExplorationEnabled()) {
+            controls(false);
+        }
     }
 
     private void controls(boolean show) {
         visible = show;
+        touch.setContentDescription(
+                a.getString(show ? R.string.hide_controls : R.string.show_controls));
         top.setVisibility(show ? View.VISIBLE : View.GONE);
         bottom.setVisibility(show && (video || items.size() > 1) ? View.VISIBLE : View.GONE);
         root.removeCallbacks(hide);
@@ -301,6 +313,12 @@ final class Viewer {
     }
 
     private void gestures(View layer) {
+        layer.setFocusable(true);
+        layer.setContentDescription(a.getString(R.string.hide_controls));
+        layer.setOnClickListener(
+                v -> {
+                    if (!closed) controls(!visible);
+                });
         ScaleGestureDetector scale =
                 new ScaleGestureDetector(
                         a,
@@ -326,7 +344,7 @@ final class Viewer {
 
                             @Override
                             public boolean onSingleTapConfirmed(MotionEvent e) {
-                                if (!claimed && !closed) controls(!visible);
+                                if (!claimed && !closed) layer.performClick();
                                 return true;
                             }
 
@@ -379,12 +397,11 @@ final class Viewer {
                 (v, e) -> {
                     if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
                         if (!visible) {
+                            // Claim the whole tap sequence so waking controls never seeks.
                             claimed = true;
-                            controls(true);
-                            v.removeCallbacks(releaseClaim);
-                            v.postDelayed(
-                                    releaseClaim, ViewConfiguration.getDoubleTapTimeout() + 60);
-                        } else if (claimed) {
+                            v.performClick();
+                        }
+                        if (claimed) {
                             v.removeCallbacks(releaseClaim);
                             v.postDelayed(
                                     releaseClaim, ViewConfiguration.getDoubleTapTimeout() + 60);
@@ -428,6 +445,7 @@ final class Viewer {
         closed = true;
         root.removeCallbacks(hide);
         root.removeCallbacks(tick);
+        touch.removeCallbacks(releaseClaim);
         if (video) {
             savePosition();
             player.setEventListener(null);
@@ -438,6 +456,6 @@ final class Viewer {
             closeFd();
         }
         a.canvas.removeView(root);
-        a.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        if (video) a.restoreBrowsingOrientation();
     }
 }

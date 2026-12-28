@@ -4,6 +4,8 @@ import static com.personal.xdl.Ui.*;
 
 import android.app.*;
 import android.content.*;
+import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.*;
 import android.view.*;
@@ -27,14 +29,17 @@ public final class MainActivity extends Activity {
     private final ImageView[] icons = new ImageView[4];
     private TextView badge;
     private int tab;
+    private int videoOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
     private String loginTarget, bundle;
     private TextView hud;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final Runnable queueListener = this::queueChanged;
     private final Runnable hideHud = () -> hud.setVisibility(View.GONE);
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        applyOrientation();
         downloads = Downloads.get(this);
         prefs = downloads.settings;
         snapshots = new SnapshotCache(this);
@@ -101,10 +106,62 @@ public final class MainActivity extends Activity {
         FrameLayout.LayoutParams lp = frame(WRAP, WRAP, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
         lp.bottomMargin = dp(this, 86);
         canvas.addView(hud, lp);
-        downloads.onChange = this::queueChanged;
         rebuildWeb();
         select("downloads".equals(getIntent().getAction()) ? 2 : 0);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        applyOrientation();
+    }
+
+    @Override
+    public void onMultiWindowModeChanged(boolean multiWindow, Configuration config) {
+        super.onMultiWindowModeChanged(multiWindow, config);
+        applyOrientation();
+    }
+
+    void rotateVideo() {
+        if (isInMultiWindowMode()) {
+            toast("请在全屏窗口中旋转视频");
+            return;
+        }
+        videoOrientation =
+                getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE
+                        ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        : ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
+        applyOrientation();
+    }
+
+    void restoreBrowsingOrientation() {
+        videoOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+        applyOrientation();
+    }
+
+    private void applyOrientation() {
+        int target = videoOrientation;
+        if (isInMultiWindowMode()) {
+            target = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+        } else if (target == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                && getResources().getConfiguration().smallestScreenWidthDp < 600) {
+            // Compact phones default to portrait. Large screens follow the system.
+            target = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+        }
+        if (getRequestedOrientation() != target) setRequestedOrientation(target);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        downloads.addListener(queueListener);
         queueChanged();
+    }
+
+    @Override
+    protected void onStop() {
+        downloads.removeListener(queueListener);
+        super.onStop();
     }
 
     @Override
@@ -309,7 +366,6 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        downloads.onChange = null;
         main.removeCallbacksAndMessages(null);
         media.destroy();
         queue.dispose();

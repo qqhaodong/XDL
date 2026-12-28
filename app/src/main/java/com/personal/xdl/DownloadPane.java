@@ -409,15 +409,17 @@ final class DownloadPane {
         }
 
         void progress() {
+            String done = Job.bytes(j.done);
             size.setText(
                     state == DONE
-                            ? Job.bytes(j.done)
-                            : "已下载 "
-                                    + Job.bytes(j.done)
-                                    + " / 总大小 "
-                                    + (j.total <= 0 ? "--" : Job.bytes(j.total)));
-            speed.setText(Job.bytes(j.speed) + "/s");
-            percent.setText(j.percent() + "%");
+                            ? done
+                            : a.getString(
+                                    R.string.download_size,
+                                    done,
+                                    j.total <= 0 ? "--" : Job.bytes(j.total)));
+            if (state == RUNNING)
+                speed.setText(a.getString(R.string.download_speed, Job.bytes(j.speed)));
+            percent.setText(a.getString(R.string.download_progress, j.percent()));
             bar.setProgress(j.percent());
         }
     }

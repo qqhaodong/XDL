@@ -2,6 +2,7 @@ package com.personal.xdl;
 
 import static com.personal.xdl.Job.State.*;
 
+import android.app.Application;
 import android.content.*;
 import android.net.*;
 import android.os.*;
@@ -19,26 +20,23 @@ import java.util.concurrent.*;
  * Queue transitions and scheduling are confined to the main thread. Workers own their part files.
  */
 final class Downloads {
-    private static Downloads singleton;
-
     static Downloads get(Context context) {
-        if (singleton == null) singleton = new Downloads(context.getApplicationContext());
-        return singleton;
+        return ((XdlApplication) context.getApplicationContext()).downloads();
     }
 
     final SharedPreferences settings;
     final Resolver resolver = new Resolver();
     final Handler main = new Handler(Looper.getMainLooper());
-    private final Context app;
+    private final Application app;
     private final ConnectivityManager network;
     private final LinkedList<Job> jobs = new LinkedList<>();
     private final Set<Job> workers = new HashSet<>();
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
     private final SharedPreferences history;
     private boolean foreground;
-    Runnable onChange;
+    private final Set<Runnable> listeners = new LinkedHashSet<>();
 
-    private Downloads(Context app) {
+    Downloads(Application app) {
         this.app = app;
         settings = app.getSharedPreferences("settings", 0);
         history = app.getSharedPreferences("transfers", 0);
@@ -171,8 +169,16 @@ final class Downloads {
         save(j);
     }
 
+    void addListener(Runnable listener) {
+        listeners.add(listener);
+    }
+
+    void removeListener(Runnable listener) {
+        listeners.remove(listener);
+    }
+
     private void changed() {
-        if (onChange != null) onChange.run();
+        for (Runnable listener : listeners) listener.run();
     }
 
     private void toast(String message) {

@@ -140,13 +140,19 @@ final class MediaActions {
                         boolean active = downloads.find(item, false) != null;
                         check.setEnabled(!active);
                         check.setChecked(!active);
-                        check.setText(
-                                item.label()
-                                        + (active
-                                                ? " · 已在队列"
-                                                : downloads.find(item, true) != null
-                                                        ? " · 已下载"
-                                                        : ""));
+                        String label =
+                                item.video
+                                        ? a.getString(
+                                                R.string.video_item,
+                                                item.index,
+                                                item.quality.replace("x", "×"))
+                                        : a.getString(R.string.image_item, item.index);
+                        if (item.quoted) label = a.getString(R.string.quoted_item, label);
+                        if (active) label = a.getString(R.string.queued_item, label);
+                        else if (downloads.find(item, true) != null) {
+                            label = a.getString(R.string.downloaded_item, label);
+                        }
+                        check.setText(label);
                     };
             show.run();
             line.addView(check, wide());

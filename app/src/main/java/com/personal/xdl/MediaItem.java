@@ -63,11 +63,6 @@ final class MediaItem {
         return "jpg";
     }
 
-    String label() {
-        return (video ? "视频 " + index + " · " + quality.replace("x", "×") : "图片 " + index + " · 原图")
-                + (quoted ? " · 引用媒体" : "");
-    }
-
     JSONObject json() throws JSONException {
         return new JSONObject()
                 .put("post", post)
