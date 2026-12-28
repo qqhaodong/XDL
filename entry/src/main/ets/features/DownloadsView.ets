@@ -5,9 +5,24 @@ import { SettingsStore } from '../persistence/SettingsStore';
 import { DownloadDao } from '../persistence/DownloadDao';
 import {
   taskStatusText, taskSizeText, taskByteString, taskMinuteTime, taskProgressFraction,
-  taskProgressPercentText, taskCanPause, taskCanResumeOrRetry, taskIsVideoKind
+  taskProgressPercentText, taskCanPause, taskCanResumeOrRetry, taskCanStartFromList, taskIsVideoKind
 } from '../core/TaskDisplay';
 import { AppRouter } from './AppRouter';
+
+function resumeWithWifiCheck(ids: string[]): void {
+  if (ids.length === 0) return;
+  const sched = DownloadScheduler.shared();
+  if (sched.needsCellularConfirmation(ids)) {
+    AppRouter.shared().showConfirm(
+      '当前非 Wi-Fi 网络',
+      `已开启「仅 Wi-Fi 下载」，是否仅本次使用移动网络下载这 ${ids.length} 项？`,
+      '本次继续', false, false,
+      (_c: boolean) => { sched.resumeManual(ids, true); }
+    );
+    return;
+  }
+  sched.resumeManual(ids);
+}
 
 @Component
 struct DownloadTaskCard {
@@ -61,22 +76,6 @@ struct DownloadTaskCard {
 
   private pauseTask(): void {
     DownloadScheduler.shared().pause([this.task.id]);
-  }
-
-  private resumeTask(): void {
-    const sched = DownloadScheduler.shared();
-    if (sched.needsCellularConfirmation([this.task.id])) {
-      AppRouter.shared().showConfirm(
-        '当前非 Wi-Fi 网络',
-        '已开启「仅 Wi-Fi 下载」，是否仅本次使用移动网络下载该项？',
-        '本次继续',
-        false,
-        false,
-        (_c: boolean) => { sched.resumeManual([this.task.id], true); }
-      );
-      return;
-    }
-    sched.resumeManual([this.task.id], false);
   }
 
   private authorizeSave(): void {
@@ -174,8 +173,15 @@ struct DownloadTaskCard {
             Text(taskByteString(this.task.fileSizeSaved !== undefined ? this.task.fileSizeSaved : this.task.downloadedBytes))
               .fontSize(12).fontWeight(FontWeight.Medium).fontColor('#4B5563')
           } else {
-            Text(`已下载 ${taskByteString(this.task.downloadedBytes)} / 总大小 ${this.task.totalBytes > 0 ? taskByteString(this.task.totalBytes) : '--'}`)
-              .fontSize(11).fontColor('#6B7280')
+            Row({ space: 4 }) {
+              Text(`已下载 ${taskByteString(this.task.downloadedBytes)} / 总大小 ${this.task.totalBytes > 0 ? taskByteString(this.task.totalBytes) : '--'}`)
+                .minFontSize(9).maxFontSize(11).maxLines(1).fontColor('#6B7280').layoutWeight(1)
+              if (this.task.status === 'downloading') {
+                Text(DownloadScheduler.shared().speedTextFor(this.task.id))
+                  .minFontSize(9).maxFontSize(11).maxLines(1).fontColor('#1D9BF0').width(66).textAlign(TextAlign.End)
+              }
+            }
+            .width('100%')
           }
         }
         .alignItems(HorizontalAlign.Start)
@@ -203,10 +209,6 @@ struct DownloadTaskCard {
             .padding({ left: 8, right: 8, top: 3, bottom: 3 })
             .backgroundColor('#14' + this.statusColor().substring(1))
             .borderRadius(5)
-          if (this.task.status === 'downloading') {
-            Text(DownloadScheduler.shared().speedTextFor(this.task.id))
-              .fontSize(11).fontWeight(FontWeight.Medium).fontColor('#1D9BF0')
-          }
         }
 
         if (this.task.errorMessage !== undefined && (this.task.errorMessage ?? '').length > 0 &&
@@ -224,7 +226,7 @@ struct DownloadTaskCard {
                 this.smallBtn('暂停', false, false, () => { this.pauseTask(); })
               }
               if (taskCanResumeOrRetry(this.task)) {
-                this.smallBtn(this.task.status === 'failed' ? '重试' : '继续', true, false, () => { this.resumeTask(); })
+                this.smallBtn(this.task.status === 'failed' ? '重试' : '继续', true, false, () => { resumeWithWifiCheck([this.task.id]); })
               }
             }
             Blank()
@@ -504,6 +506,24 @@ export struct DownloadsView {
               this.batchMode = true;
               this.selectedIds = [];
             })
+          if (this.segUi === 'active') {
+            Button('全部暂停')
+              .fontSize(14).fontColor('#1D9BF0').backgroundColor('#E8F5FE')
+              .padding({ left: 10, right: 10 }).margin({ right: 8 })
+              .enabled(this.activeListUi.some(taskCanPause))
+              .onClick(() => {
+                const ids = this.sched().activeTasks().filter(taskCanPause).map((t: DownloadTask) => t.id);
+                if (ids.length > 0) this.sched().pause(ids);
+              })
+            Button('开始下载')
+              .fontSize(14).fontColor(Color.White).backgroundColor('#1D9BF0')
+              .padding({ left: 10, right: 10 })
+              .enabled(this.activeListUi.some(taskCanStartFromList))
+              .onClick(() => {
+                const ids = this.sched().activeTasks().filter(taskCanStartFromList).map((t: DownloadTask) => t.id);
+                resumeWithWifiCheck(ids);
+              })
+          }
         }
       }
       .width('100%')

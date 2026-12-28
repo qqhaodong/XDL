@@ -1,17 +1,22 @@
+import { WebRegistry, WebSlot } from '../../../../main/ets/web/WebHost';
+
 @Entry
 @Component
 struct Index {
-  @State message: string = 'Hello World';
+  private slot: WebSlot = WebRegistry.shared().getOrCreate('search', 'search');
 
   build() {
-    Row() {
-      Column() {
-        Text(this.message)
-          .fontSize(50)
-          .fontWeight(FontWeight.Bold)
-      }
-      .width('100%')
+    Column() {
+      // Observe the navigation without opening X or requiring an account.
+      Web({ src: 'about:blank', controller: this.slot.controller })
+        .onPageEnd(() => { this.slot.markLoadedByComponent(); })
+        .onLoadIntercept((event: OnLoadInterceptEvent): boolean => {
+          const url = event.data.getRequestUrl();
+          if (url === 'about:blank') return false;
+          const listener = WebRegistry.shared().onNavListener;
+          if (listener !== undefined) listener(this.slot.slotKey, url, this.slot.kind);
+          return true;
+        })
     }
-    .height('100%')
   }
 }

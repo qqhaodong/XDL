@@ -9,7 +9,7 @@ import { PlayerOrientationPolicy, PlayOrientation } from '../../../main/ets/core
 import { TweetUrlNormalizer } from '../../../main/ets/core/TweetUrlNormalizer';
 import { RangeSupport } from '../../../main/ets/core/RangeSupport';
 import { utf8Encode, utf8Decode } from '../../../main/ets/core/Utf8';
-import { taskStatusText, taskProgressFraction, taskCanPause, taskCanResumeOrRetry } from '../../../main/ets/core/TaskDisplay';
+import { taskStatusText, taskProgressFraction, taskCanPause, taskCanResumeOrRetry, taskCanStartFromList } from '../../../main/ets/core/TaskDisplay';
 import { ParseHTMLParser } from '../../../main/ets/parse/ParseHTMLParser';
 import { MediaAssembler } from '../../../main/ets/parse/MediaAssembler';
 import { formEncodeFields } from '../../../main/ets/parse/ParseEngine';
@@ -71,6 +71,69 @@ export default function coreLogicTest() {
       });
       expect(search.currentUrl).assertEqual(AppConstants.exploreRoot);
       expect(search.replayContextKey).assertEqual('search:arkts');
+    });
+
+    it('SearchResetOpensExploreWithoutReusingResultAnchor', 0, async () => {
+      const appCtx = abilityDelegatorRegistry.getAbilityDelegator().getAppContext().getApplicationContext();
+      await RdbDatabase.shared().init(appCtx.createModuleContext('entry') as common.UIAbilityContext);
+      const registry = WebRegistry.shared();
+      const search = registry.getOrCreate('search', 'search');
+      const old = SessionStateStore.loadState('search');
+      let request = '';
+      registry.onNavListener = (_key: string, url: string, _kind: string) => { request = url; };
+      try {
+        for (let i = 0; i < 80 && !search.initialLoaded; i++) {
+          await new Promise<void>((done: () => void) => { setTimeout(done, 50); });
+        }
+        search.currentUrl = 'https://x.com/search?q=arkts&f=live';
+        search.contextKey = 'search:live:arkts';
+        search.isReplayMode = true;
+        search.replayContextKey = search.contextKey;
+        search.anchorTweetId = '1234';
+        search.anchorOffsetY = 9;
+        search.scrollTop = 900;
+        search.persistSessionState('local_account');
+        AppRouter.shared().manualRefreshBusiness('search');
+        for (let i = 0; i < 80 && request.length === 0; i++) {
+          await new Promise<void>((done: () => void) => { setTimeout(done, 50); });
+        }
+        expect(request).assertEqual('https://x.com/explore');
+        expect(search.isReplayMode).assertFalse();
+        expect(search.replayContextKey).assertEqual('');
+        const saved = SessionStateStore.loadState('search');
+        expect(saved?.lastUrl).assertEqual(AppConstants.exploreRoot);
+        expect(saved?.snapshotContextKey).assertEqual('explore:default');
+        expect(saved?.anchorTweetId).assertEqual('');
+        expect(saved?.anchorOffsetY).assertEqual(0);
+        expect(saved?.scrollTop).assertEqual(0);
+      } finally {
+        clearTimeout(search.refreshTimeoutTimer);
+        search.isManualRefreshing = false;
+        registry.onNavListener = undefined;
+        if (old !== undefined) SessionStateStore.saveState(old);
+        else RdbDatabase.shared().executeSync("DELETE FROM web_session_state WHERE tab_id='search'");
+      }
+    });
+
+    it('StartAllIncludesOnlyPausedAndFailedTransfers', 0, () => {
+      const item = new DownloadTask();
+      item.status = TaskStatus.Paused;
+      item.pauseReason = PauseReason.AutoStartOff;
+      expect(taskCanStartFromList(item)).assertTrue();
+      item.pauseReason = PauseReason.User;
+      expect(taskCanStartFromList(item)).assertTrue();
+      item.status = TaskStatus.Failed;
+      expect(taskCanStartFromList(item)).assertTrue();
+      item.pendingSave = true;
+      expect(taskCanStartFromList(item)).assertFalse();
+      item.pendingSave = false;
+      const skipped = [TaskStatus.Downloading, TaskStatus.Queued, TaskStatus.Preparing, TaskStatus.WaitingWifi,
+        TaskStatus.Saving, TaskStatus.PendingAuth, TaskStatus.Completed];
+      for (let i = 0; i < skipped.length; i++) {
+        item.status = skipped[i];
+        expect(taskCanStartFromList(item)).assertFalse();
+        expect(taskCanPause(item)).assertEqual([TaskStatus.Downloading, TaskStatus.Queued, TaskStatus.Preparing].indexOf(item.status) >= 0);
+      }
     });
 
     it('LoginWaitsForAccountConfirmationAndVerificationPages', 0, () => {

@@ -114,7 +114,6 @@ export class AppRouter implements BridgeDelegate {
   downloadHudVisible: boolean = false;
   downloadHudText: string = '';
   private downloadHudTimer: number = -1;
-  private refreshTimeoutTimer: number = -1;
   private lastAnchorPersistMs: number = 0;
   private lastBackgroundCaptureMs: number = 0;
 
@@ -547,30 +546,32 @@ export class AppRouter implements BridgeDelegate {
       return;
     }
     if (slot.isManualRefreshing) return;
+    const reset = slotKey === 'search';
+    if (reset) {
+      if (!slot.resetSearch(SessionManager.shared().currentUserId)) {
+        this.showToast('无法返回探索页，请重试');
+        return;
+      }
+      this.searchResumeTip = '';
+    } else {
+      slot.isReplayMode = false;
+      slot.clearMergedReplayCache();
+      SnapshotStore.shared().clearProtectedLocks();
+      this.homeResumeTip = '';
+      slot.runJs(ScriptLoader.disableSnapshotReplayJS());
+      slot.runJs(ScriptLoader.captureAnchorJS);
+      try { slot.controller.refresh(); } catch (e) {}
+    }
+
     slot.isManualRefreshing = true;
-    slot.isReplayMode = false;
-    slot.clearMergedReplayCache();
-    SnapshotStore.shared().clearProtectedLocks();
-    if (slotKey === 'home') this.homeResumeTip = '';
-    else this.searchResumeTip = '';
-
-    slot.runJs(ScriptLoader.disableSnapshotReplayJS());
-    slot.runJs(ScriptLoader.captureAnchorJS);
-    try {
-      slot.controller.refresh();
-    } catch (e) {}
-
-    const token = Date.now();
-    slot.manualRefreshToken = token;
-    if (this.refreshTimeoutTimer !== -1) clearTimeout(this.refreshTimeoutTimer);
-    this.refreshTimeoutTimer = setTimeout(() => {
-      if (slot.isManualRefreshing && slot.manualRefreshToken === token) {
+    slot.refreshTimeoutTimer = setTimeout(() => {
+      if (slot.isManualRefreshing) {
         slot.isManualRefreshing = false;
-        this.showToast('刷新超时，已保留当前浏览内容');
+        this.showToast(reset ? '返回探索页超时，请重试' : '刷新超时，已保留当前浏览内容');
         this.notify();
       }
     }, AppConstants.manualRefreshTimeoutMs);
-    this.showToast('正在刷新…');
+    this.showToast(reset ? '正在返回探索页…' : '正在刷新…');
     this.notify();
   }
 
@@ -1264,6 +1265,7 @@ export class AppRouter implements BridgeDelegate {
   handleAnchorReport(p: BridgeParams, sourceKind: string): void {
     const slot = WebRegistry.shared().slots.get(sourceKind);
     if (slot === undefined) return;
+    if (slot.kind === 'search' && slot.isManualRefreshing) return;
     // 只接收时间线（首页/探索/搜索）的位置上报，忽略详情页、通知页等污染来源
     if (!isTimelineContextKey(p.contextKey ?? '')) return;
 

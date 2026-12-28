@@ -308,11 +308,12 @@ export class DownloadScheduler {
   resumeManual(ids: string[], ignoreWifiOnce: boolean = false): void {
     for (let i = 0; i < ids.length; i++) {
       const id = ids[i];
+      // Recheck after cellular confirmation before changing the queue or Wi-Fi policy.
+      const t = DownloadDao.shared().fetchById(id);
+      if (t === undefined || (!t.canResumeOrRetry() && t.status !== TaskStatus.PendingAuth)) continue;
       if (ignoreWifiOnce) this.ignoreWifiOnceIds.set(id, true);
       else this.ignoreWifiOnceIds.delete(id);
 
-      const t = DownloadDao.shared().fetchById(id);
-      if (t === undefined) continue;
       this.pauseRequestedIds.delete(id);
 
       if (t.pendingSave || t.status === TaskStatus.PendingAuth) {

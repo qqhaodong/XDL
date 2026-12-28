@@ -68,6 +68,10 @@ export function taskCanResumeOrRetry(t: DownloadTask): boolean {
   return t.status === TaskStatus.Paused || t.status === TaskStatus.WaitingWifi || t.status === TaskStatus.Failed;
 }
 
+export function taskCanStartFromList(t: DownloadTask): boolean {
+  return !t.pendingSave && (t.status === TaskStatus.Paused || t.status === TaskStatus.Failed);
+}
+
 export function taskIsCompleted(t: DownloadTask): boolean {
   return t.status === TaskStatus.Completed;
 }

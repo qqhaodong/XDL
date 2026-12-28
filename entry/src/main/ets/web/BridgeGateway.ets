@@ -189,6 +189,7 @@ export class XdlBridgeProxy {
   private downloadTapTimes: number[] = [];
   private lastMediaTapMs: Map<string, number> = new Map<string, number>();
   private snapshotLogBudget: number = 40;
+  isReplayMode: boolean = false;
   replayFirstPageHandler: ((operationName: string, bizParams: string) => LookupPayload | undefined) | undefined = undefined;
 
   constructor(sourceKind: string, controller: webview.WebviewController) {
@@ -363,6 +364,8 @@ export class XdlBridgeProxy {
           return jsonOk<ReceivedData>({ received: true });
 
         case 'snapshot.lookup': {
+          // The document-start script is fixed for the lifetime of the resident Web component.
+          if (this.sourceKind === 'search' && !this.isReplayMode) return jsonOk<LookupPayload>({ hit: false });
           if ((p.cursor ?? '').length === 0 && this.replayFirstPageHandler !== undefined) {
             try {
               const merged = this.replayFirstPageHandler(p.operationName ?? '', p.bizParamsCanonical ?? '{}');

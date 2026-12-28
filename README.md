@@ -2,12 +2,13 @@
 
 ![HarmonyOS](https://img.shields.io/badge/HarmonyOS%20NEXT-API%2012%2B-red) ![ArkTS](https://img.shields.io/badge/语言-ArkTS%20Stage-orange) ![Tested](https://img.shields.io/badge/真机验证-HarmonyOS%207%20%2F%20API%2026-brightgreen)
 
-本分支为 **HarmonyOS 端独立工程分支**，分支根目录就是完整的 DevEco Studio 工程（`oh-package.json5`、`build-profile.json5`、`entry/`、`AppScope/`）。当前版本为 **1.1.1**，工程资源 `rawfile/scripts/` 已内置最新 Web 注入脚本，拉取即可用 DevEco Studio 同步编译。
+本分支为 **HarmonyOS 端独立工程分支**，分支根目录就是完整的 DevEco Studio 工程（`oh-package.json5`、`build-profile.json5`、`entry/`、`AppScope/`）。当前版本为 **1.1.1（202612282054）**，工程资源 `rawfile/scripts/` 已内置最新 Web 注入脚本，拉取即可用 DevEco Studio 同步编译。
 
 ## 分支导航
-- 全量研发资料与双端总览：[`main` 主分支](https://github.com/qqhaodong/XDL/tree/main)
+- 研发资料与各平台总览：[`main` 主分支](https://github.com/qqhaodong/XDL/tree/main)
 - iOS 独立工程：[`ios` 分支](https://github.com/qqhaodong/XDL/tree/ios)
 - HarmonyOS 独立工程：[`harmony` 分支](https://github.com/qqhaodong/XDL/tree/harmony)（当前）
+- Android 独立工程及 64 位测试版说明见 [`android` 分支](https://github.com/qqhaodong/XDL/tree/android)
 
 ## 演示与真机截图
 
@@ -26,7 +27,9 @@
   - Iconfont 左箭头矢量返回按钮、蓝色 `↓ 下载` 按钮下载当前视频（不打断播放、内部气泡提示）；
   - 默认竖屏并由用户手动切换方向；播放中控制栏 3.5 秒自动隐藏，单击画面切换显隐；底栏无白边贴底；
   - 防弹关闭流程（幂等标记 + 30/200/600ms 多重兜底移除定时器 + 独立异常隔离），关闭后恢复竖屏。
-- **下载队列、HUD 与列表**：
+- **搜索** 右上角的「重置」会退出快照回放并回到 X 探索页顶部。
+- **下载队列、HUD 与列表**
+  - 在「正在下载」页点「开始下载」，一次恢复已暂停和下载失败的任务。点「全部暂停」可暂停下载中、准备中和排队中的任务并保留进度。速度显示在总大小后面。
   - 点击下载弹出非阻塞 **HUD 加载浮层**（内外两层 `hitTestBehavior(HitTestMode.None)`），入队即消失、超时自动消失（含 12s 硬超时兜底），随后弹出与 iOS 一致的提示：`已加入队列（暂停中），可在下载页手动开始`（带 `去下载`）。
   - 再次点击已有暂停/失败任务的链接会立即恢复断点续传；已完成链接再次下载弹出「**该媒体已下载过**」二次确认框，「继续下载」则重命名再下一份、不覆盖原文件。
   - 下载引擎采用 **2MiB Range 分块 `http.request` 写盘**（每次请求独立 `HttpRequest` 符合官方契约），配合 `total_bytes` 非负不回退更新与 15 秒孤儿任务自愈看门狗；分块超时采用 `2s/4s/8s/15s` 递进退避重连并显示「重连等待中…」。
@@ -71,7 +74,7 @@
 
 ## 未签名鸿蒙客户端下载
 
-可直接从 Release 下载未签名 HAP（用你自己的调试证书签名后安装）：[`XMediaDownloader-HarmonyOS-unsigned-latest.hap`](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XMediaDownloader-HarmonyOS-unsigned-latest.hap)。Release（v1.1.1）中只保留未签名 iOS 与未签名鸿蒙客户端。
+可直接从 Release 下载未签名 HAP（用你自己的调试证书签名后安装）：[`XMediaDownloader-HarmonyOS-unsigned-latest.hap`](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XMediaDownloader-HarmonyOS-unsigned-latest.hap)。
 
 ## 构建与侧载安装
 

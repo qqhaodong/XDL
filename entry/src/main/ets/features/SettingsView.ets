@@ -253,7 +253,7 @@ export struct SettingsView {
           Row() {
             Text('版本号与开发者设置').fontSize(15).fontColor('#111827')
             Blank()
-            Text('1.1.1 (1001001)').fontSize(13).fontColor('#6B7280')
+            Text('1.1.1（202612282054）').fontSize(13).fontColor('#6B7280')
           }
           .width('100%')
           .padding({ left: 16, right: 14, top: 13, bottom: 13 })

@@ -97,7 +97,17 @@ struct Index {
             .margin({ right: 8 })
             .onClick(() => { AppRouter.shared().openNotificationsEntry(); })
         }
-        if (this.loggedInUi) {
+        if (this.loggedInUi && kind === 'search') {
+          Button() {
+            Row({ space: 4 }) {
+              Image($r('app.media.search_reset')).width(17).height(17)
+              Text('重置').fontSize(14).fontColor('#1D9BF0')
+            }
+          }
+          .height(44).padding({ left: 8, right: 8 }).backgroundColor(Color.Transparent)
+          .accessibilityText('重置搜索，返回探索页')
+          .onClick(() => { AppRouter.shared().manualRefreshBusiness(kind); })
+        } else if (this.loggedInUi) {
           Button('刷新')
             .fontSize(12).fontColor('#374151').backgroundColor('#F3F4F6')
             .height(32).borderRadius(16)

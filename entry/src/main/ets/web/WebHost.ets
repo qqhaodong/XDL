@@ -41,8 +41,9 @@ export class WebSlot {
   initialLoaded: boolean = false;
   isLoading: boolean = false;
   isManualRefreshing: boolean = false;
-  manualRefreshToken: number = 0;
-  isReplayMode: boolean = false;
+  refreshTimeoutTimer: number = -1;
+  get isReplayMode(): boolean { return this.proxy.isReplayMode; }
+  set isReplayMode(enabled: boolean) { this.proxy.isReplayMode = enabled; }
   replayContextKey: string = '';
   replayAnchorRestored: boolean = false;
   mergedReplayFirstBody: string = '';
@@ -110,16 +111,33 @@ export class WebSlot {
     this.initialLoaded = true;
   }
 
-  navigateTo(url: string): void {
+  navigateTo(url: string): boolean {
+    try {
+      this.controller.loadUrl(url);
+    } catch (e) {
+      // Login routing may set the initial URL before the resident Web is mounted.
+      if (!this.initialLoaded) this.currentUrl = url;
+      return false;
+    }
     this.clearMergedReplayCache();
     this.initialLoaded = true;
     this.currentUrl = url;
     this.isLoading = true;
-    try {
-      this.controller.loadUrl(url);
-    } catch (e) {
-      this.initialLoaded = false;
-    }
+    return true;
+  }
+
+  resetSearch(ownerUserId: string): boolean {
+    if (this.kind !== 'search' || !this.navigateTo(AppConstants.exploreRoot)) return false;
+    this.isReplayMode = false;
+    this.replayContextKey = '';
+    this.replayAnchorRestored = false;
+    this.contextKey = 'explore:default';
+    this.originTab = 'explore';
+    this.anchorTweetId = '';
+    this.anchorOffsetY = 0;
+    this.scrollTop = 0;
+    this.persistSessionState(ownerUserId, false);
+    return true;
   }
 
   runJs(script: string): void {
@@ -128,7 +146,7 @@ export class WebSlot {
     } catch (e) {}
   }
 
-  persistSessionState(ownerUserId: string): void {
+  persistSessionState(ownerUserId: string, preservePreviousAnchor: boolean = true): void {
     if (this.kind !== 'home' && this.kind !== 'search') return;
     // 读取数据库已有行，防止登录页 URL、详情页 contextKey、空锚点或锁滚动 0 值覆盖上次有效浏览位置
     let old: WebSessionStateRow | undefined = undefined;
@@ -148,7 +166,7 @@ export class WebSlot {
     let aid = this.anchorTweetId;
     let aoff = this.anchorOffsetY;
     let st = this.scrollTop;
-    if (aid.length === 0 && old !== undefined && old.anchorTweetId.length > 0) {
+    if (preservePreviousAnchor && aid.length === 0 && old !== undefined && old.anchorTweetId.length > 0) {
       aid = old.anchorTweetId;
       aoff = old.anchorOffsetY;
       if (st <= 0) st = old.scrollTop;
@@ -270,6 +288,8 @@ function handleWebPageBegin(slot: WebSlot, url: string): void {
   slot.isLoading = true;
   if (slot.isReplayMode && slot.replayContextKey.length > 0) {
     slot.runJs(ScriptLoader.enableSnapshotReplayJS(slot.replayContextKey));
+  } else if (slot.kind === 'search') {
+    slot.runJs(ScriptLoader.disableSnapshotReplayJS());
   }
 }
 
@@ -289,6 +309,8 @@ function handleWebPageEnd(slot: WebSlot, url: string): void {
         slot.runJs(ScriptLoader.enableSnapshotReplayJS(slot.replayContextKey));
       }
       if (slot.isManualRefreshing) {
+        clearTimeout(slot.refreshTimeoutTimer);
+        slot.refreshTimeoutTimer = -1;
         slot.isManualRefreshing = false;
         const path = TweetUrlNormalizer.extractPath(slot.currentUrl);
         if (path === '/home' || path === '/explore' || path.length === 0 || path === '/') {
