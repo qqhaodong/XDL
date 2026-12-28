@@ -1,0 +1,39 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.personal.xdl'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.personal.xdlbrowser'
+        minSdk 29
+        targetSdk 35
+        versionCode 1000000
+        versionName '1.0.0'
+        buildConfigField 'String', 'BUILD_NUMBER', '"202612282056"'
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildTypes {
+        release { minifyEnabled false }
+        preview {
+            initWith release
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+        }
+    }
+    packaging { jniLibs { useLegacyPackaging true } }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'org.jsoup:jsoup:1.18.3'
+    implementation 'org.videolan.android:libvlc-all:3.6.5'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}

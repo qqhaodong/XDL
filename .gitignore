@@ -21,3 +21,13 @@
 *.p7b
 *.mobileprovision
 *.keystore
+
+# Android
+.gradle/
+local.properties
+.idea/
+*.iml
+*.jks
+*.apk
+*.aab
+**/.cxx/
