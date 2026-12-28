@@ -56,12 +56,12 @@
 
 ## 📦 安装包直接下载（GitHub Releases）
 
-发布页托管在 **[GitHub Release v1.0.0](https://github.com/qqhaodong/XDL/releases/tag/v1.0.0)**，只保留 **未签名的 iOS 客户端和未签名的鸿蒙客户端** 两个安装包，任何人都可以用自己的证书签名后安装：
+发布页托管在 **[GitHub Release v1.1.0](https://github.com/qqhaodong/XDL/releases/tag/v1.1.0)**，只保留 **未签名的 iOS 客户端和未签名的鸿蒙客户端** 两个安装包，任何人都可以用自己的证书签名后安装：
 
 | 文件 | 类型 | 说明 |
 | --- | --- | --- |
-| [`XMediaDownloader-iOS16-unsigned-latest.ipa`](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/XMediaDownloader-iOS16-unsigned-latest.ipa) | **未签名 iOS 客户端 IPA**（已剥离主程序与 `MobileVLCKit` 签名、无描述文件） | 适用于 **iOS 16.0+**；用全能签/轻松签/AltStore/Sideloadly 等签名安装 |
-| [`XMediaDownloader-HarmonyOS-unsigned-latest.hap`](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/XMediaDownloader-HarmonyOS-unsigned-latest.hap) | **未签名 HarmonyOS 客户端 HAP**（最新源码构建） | 用 DevEco Studio 配置自己的调试签名后安装，或用 HDC 配合签名工具安装 |
+| [`XMediaDownloader-iOS16-unsigned-latest.ipa`](https://github.com/qqhaodong/XDL/releases/download/v1.1.0/XMediaDownloader-iOS16-unsigned-latest.ipa) | **未签名 iOS 1.1.0 客户端 IPA**（已剥离主程序与 `MobileVLCKit` 签名、无描述文件） | 适用于 **iOS 16.0+**；用全能签/轻松签/AltStore/Sideloadly 等签名安装 |
+| [`XMediaDownloader-HarmonyOS-unsigned-latest.hap`](https://github.com/qqhaodong/XDL/releases/download/v1.1.0/XMediaDownloader-HarmonyOS-unsigned-latest.hap) | **未签名 HarmonyOS 1.1.0 客户端 HAP**（已关闭业务页诊断数据出口与 Web Inspector） | 用 DevEco Studio 配置自己的调试签名后安装，或用 HDC 配合签名工具安装 |
 
 
 ---
