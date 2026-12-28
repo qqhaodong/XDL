@@ -22,3 +22,16 @@ HAP 必须通过签名后才能安装到 HarmonyOS 设备：
 ### Android 64 位
 
 普通测试请选择文件名以 `-preview.apk` 结尾的版本。它使用调试签名，支持 `arm64-v8a` 和 `x86_64`。以 `-unsigned.apk` 结尾的版本需要开发者自行签名。覆盖安装须与已安装版本保持相同签名。详情见 [Android 分支](https://github.com/qqhaodong/XDL/tree/android)。
+
+## 版本与校验
+
+2026-12-28 的 [v1.1.1 发布页](https://github.com/qqhaodong/XDL/releases/tag/v1.1.1) 同时提供三个独立工程的安装包。iOS 和鸿蒙是 1.1.1（202612282054），Android 是 1.0.0（202612282056）。同名版本里带 `previous` 的附件供历史对照。当前源码提交分别为 `2c3e2a2`、`4836243`、`76e0f33`。详见 [研发技术文档](../02-技术方案与研发文档/研发技术文档-X媒体浏览器与下载器-v1.1.1.md)。
+
+下表是重新签名之前的 SHA-256。下载后可在 macOS 使用 `shasum -a 256 文件名` 比对。
+
+| 当前附件 | SHA-256 |
+| --- | --- |
+| `XMediaDownloader-iOS16-unsigned-latest.ipa` | `38aad82d53a75d1287b40ca7997839e168e97321bd08302c140a8d2018e6f713` |
+| `XMediaDownloader-HarmonyOS-unsigned-latest.hap` | `1205a72dc5faf8bce7eec88209fb157e53fc1e173a01ec06e544e6a07d69ae83` |
+| `XMediaDownloader-Android-1.0.0-202612282056-preview.apk` | `d85c1c44fd0db63acc8c5da63a5a84b9f797e1ccdb41899e98535f59c4f91d1c` |
+| `XMediaDownloader-Android-1.0.0-202612282056-unsigned.apk` | `3bd6a109081f08de8be998358ca8b12295d34133cc1fd5e1fd3bdaa955e5b922` |
