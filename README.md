@@ -11,13 +11,13 @@
 
 ## 演示与真机截图
 
-<video src="https://github.com/qqhaodong/XDL/releases/download/v1.0.0/xdl-ios-demo.mp4" controls width="800"></video>
+<video src="https://raw.githubusercontent.com/qqhaodong/XDL/ios/docs/videos/xdl-ios-demo.mp4" controls width="800"></video>
 
 | 4K 横屏原生播放 + 常驻下载按钮 | 播放器内下载提示不打断播放 | 下载后继续播放 |
 | --- | --- | --- |
 | ![横屏](docs/screenshots/ios-player-landscape-download.png) | ![下载提示](docs/screenshots/ios-player-download-toast.png) | ![继续播放](docs/screenshots/ios-player-continue-playing.png) |
 
-完整项目讲解视频（14 分 36 秒 1080p）见主分支 README 或 [直接下载](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/xdl-project-overview.mp4)。
+完整项目讲解视频（14 分 36 秒 1080p）见主分支 README 或 [直接下载](https://github.com/qqhaodong/XDL/blob/main/03-方案汇报与演示/X媒体浏览器与下载器-讲解视频.mp4)。
 
 ## 核心架构与功能
 - **运行架构**：常驻 `WKWebView` 业务容器（推文 `home`、搜索 `explore` 常驻双槽 + 临时详情/通知容器），共享 7 个 Web 注入 JS（位于 `XMediaDownloader/Web/Resources/Scripts`，源脚本在 `shared/scripts/`）。
