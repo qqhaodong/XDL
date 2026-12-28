@@ -79,11 +79,38 @@ export class WebSlot {
     // Hard fallback: never leave pendingColdReplaySpa stuck beyond 11.5s
     const doneId = setTimeout(() => {
       if (this.pendingColdReplaySpa) {
-        this.cancelColdReplaySpa();
-        this.currentUrl = this.coldReplaySpaTarget.length > 0 ? this.coldReplaySpaTarget : this.currentUrl;
+        this.finishOrReloadColdReplay('11.5s hard fallback', 11500);
       }
     }, 11500);
     this.coldReplaySpaTimerIds.push(doneId);
+  }
+
+  /**
+   * Cold-replay stuck recovery: probe the LIVE document URL. If the SPA pushes all failed and the
+   * shell is still at /notifications, hard-navigate (loadUrl) to the target so the user is NEVER
+   * stranded on the bootstrap shell page; if the SPA already moved the document, just cancel.
+   */
+  finishOrReloadColdReplay(reason: string, probeDelayMs: number): void {
+    const target = this.coldReplaySpaTarget.length > 0 ? this.coldReplaySpaTarget : AppConstants.homeRoot;
+    try {
+      this.controller.runJavaScript('location.pathname').then((pn: string) => {
+        if (!this.pendingColdReplaySpa) return;
+        if (pn.indexOf('/notifications') >= 0 || pn.length === 0) {
+          DiagnosticsKit.shared().log('web', `冷启动快照壳页卡在/notifications（${reason}），硬导航到 ${target}`);
+          this.navigateTo(target);
+        } else {
+          this.cancelColdReplaySpa();
+          this.currentUrl = target;
+        }
+      }).catch(() => {
+        if (this.pendingColdReplaySpa) {
+          DiagnosticsKit.shared().log('web', `冷启动壳页探测失败（${reason}），硬导航到 ${target}`);
+          this.navigateTo(target);
+        }
+      });
+    } catch (e) {
+      if (this.pendingColdReplaySpa) this.navigateTo(target);
+    }
   }
 
   private cancelColdReplaySpaTimersOnly(): void {

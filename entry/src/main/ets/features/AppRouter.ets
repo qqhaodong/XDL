@@ -247,8 +247,7 @@ export class AppRouter implements BridgeDelegate {
     // Fallback anchor restore after anchorRestoreTimeoutMs if markFirstScreenReady does not arrive
     setTimeout(() => {
       if (slot.pendingColdReplaySpa) {
-        slot.cancelColdReplaySpa();
-        slot.currentUrl = rootUrl;
+        slot.finishOrReloadColdReplay(`3.5s fallback`, 0);
       }
       if (slot.isReplayMode && !slot.replayAnchorRestored) {
         this.restoreAnchorInSlot(slot);
