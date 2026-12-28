@@ -11,7 +11,7 @@
 
 ## 演示与真机截图
 
-<video src="https://github.com/qqhaodong/XDL/releases/download/v1.0.0/xdl-harmony-demo.mp4" controls width="800"></video>
+<video src="https://raw.githubusercontent.com/qqhaodong/XDL/harmony/docs/videos/xdl-harmony-demo.mp4" controls width="800"></video>
 
 | 原生播放器 Iconfont 返回与控制栏 | 设置页（下载策略、清晰度与目录） |
 | --- | --- |
