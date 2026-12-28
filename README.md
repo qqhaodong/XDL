@@ -67,6 +67,10 @@
 └── shared/                    # 共享脚本与规范源文件副本（方便在双端分支间对照）
 ```
 
+## 未签名鸿蒙客户端下载
+
+可直接从 Release 下载未签名 HAP（用你自己的调试证书签名后安装）：[`XMediaDownloader-HarmonyOS-unsigned-latest.hap`](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/XMediaDownloader-HarmonyOS-unsigned-latest.hap)。Release 中只保留未签名 iOS 与未签名鸿蒙客户端。
+
 ## 构建与侧载安装
 
 ### 方式 1：DevEco Studio（推荐）
