@@ -516,16 +516,9 @@ public final class ImageViewerViewController: UIViewController, UIScrollViewDele
     @objc private func downloadCurrentTapped() {
         guard items.indices.contains(currentIndex) else { return }
         let cur = items[currentIndex]
-        // Check if already in active queue first for crisp toast
-        let activeKeys = DownloadDB.shared.activeDedupeKeys()
-        let key = UnifiedMediaItem.makeDedupeKey(tweetId: tweetId, kind: .image, videoIndex: nil, imageMediaKey: cur.imageMediaKey, quality: "orig")
-        if activeKeys.contains(key) {
-            onToast("该图片已在下载队列中")
-            return
-        }
 
-        // Independent single-image batch -> FileNamer produces twitter_<id>_orig_<yyyyMMdd_HHmmss>.<ext> (no img index)
-        let u = UnifiedMediaItem(
+        // The downloaded gallery can span multiple tweets. Use the visible image's own source.
+        let u = cur.sourceTask?.redownloadItem(originTab: "viewer") ?? UnifiedMediaItem(
             id: UUID().uuidString,
             tweetId: tweetId,
             tweetUrl: tweetUrl,
@@ -551,13 +544,14 @@ public final class ImageViewerViewController: UIViewController, UIScrollViewDele
             downloadedBefore: false,
             defaultChecked: true
         )
-        let result = DownloadScheduler.shared.enqueueItems([u], sourceToast: false)
-        if result.addedTasks.isEmpty {
-            onToast("该图片已在下载队列中")
-        } else if result.autoDownloadApplied {
-            onToast("已开始下载当前图片")
-        } else {
-            onToast("已加入下载队列（暂停中）")
+        RouterCoordinator.shared.requestDownload([u], from: self) { [weak self] result in
+            if result.addedTasks.isEmpty {
+                self?.onToast("该图片已在下载队列中")
+            } else if result.autoDownloadApplied {
+                self?.onToast("已开始下载当前图片")
+            } else {
+                self?.onToast("已加入下载队列（暂停中）")
+            }
         }
         // Do NOT close viewer, do NOT change page index, do NOT touch WebView (AC-35)
     }

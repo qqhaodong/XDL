@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 import WebKit
 
 public final class ConfirmRequest: ObservableObject, Identifiable {
@@ -408,18 +409,61 @@ public final class RouterCoordinator: ObservableObject, BridgeActionDelegate, We
 
     // MARK: - Media selection M-01 & single-media flow
 
+    /// Check current history at submission, since a task can finish while the picker or player is open.
+    func requestDownload(
+        _ items: [UnifiedMediaItem],
+        from presenter: UIViewController? = nil,
+        onEnqueued: @escaping (BatchEnqueueResult) -> Void
+    ) {
+        let db = DownloadDB.shared
+        var excluded = db.activeDedupeKeys()
+        let candidates = items.filter { $0.isSelectable && excluded.insert($0.dedupeKey).inserted }
+        guard !candidates.isEmpty else {
+            onEnqueued(BatchEnqueueResult(addedTasks: [], skippedCount: items.count, autoDownloadApplied: SettingsStore.shared.settings.autoDownload))
+            return
+        }
+        let completed = db.downloadedDedupeKeys()
+        let repeatCount = candidates.filter { completed.contains($0.dedupeKey) }.count
+        let enqueue = {
+            onEnqueued(DownloadScheduler.shared.enqueueItems(candidates, sourceToast: false))
+        }
+        guard repeatCount > 0 else {
+            enqueue()
+            return
+        }
+
+        let title = "再次下载？"
+        let message = candidates.count == 1
+            ? "该\(candidates[0].kind.badgeTitle)已下载过，再次下载会在相册中保存一份副本。"
+            : "所选的 \(candidates.count) 项媒体中有 \(repeatCount) 项已下载过。继续下载会为这些项目另存副本。"
+        let confirmTitle = candidates.count == 1 ? "再次下载" : "继续下载"
+        if let presenter {
+            // The full-screen player and image viewer both sit above the root confirmation overlay.
+            guard presenter.presentedViewController == nil else { return }
+            let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+            alert.addAction(UIAlertAction(title: confirmTitle, style: .default) { _ in enqueue() })
+            presenter.present(alert, animated: true)
+        } else {
+            guard activeConfirm == nil else { return }
+            activeConfirm = ConfirmRequest(title: title, message: message, confirmTitle: confirmTitle) { _ in enqueue() }
+        }
+    }
+
     public func confirmMediaPicker(_ checkedIds: Set<String>) {
         guard let draft = mediaPickerDraft else { return }
         let selected = draft.items.filter { checkedIds.contains($0.id) && $0.isSelectable }
         if selected.isEmpty { return }
-        let result = DownloadScheduler.shared.enqueueItems(selected, sourceToast: false)
-        mediaPickerDraft = nil
-        if result.addedTasks.isEmpty {
-            showToast("所选媒体已在下载队列中", actionTitle: "去查看") { [weak self] in self?.jumpToDownloads() }
-        } else if result.autoDownloadApplied {
-            showToast("已添加 \(result.addedTasks.count) 个下载任务", actionTitle: "查看") { [weak self] in self?.jumpToDownloads() }
-        } else {
-            showToast("已加入队列（暂停中），可在下载页手动开始", actionTitle: "去下载") { [weak self] in self?.jumpToDownloads() }
+        requestDownload(selected) { [weak self] result in
+            guard let self else { return }
+            if self.mediaPickerDraft?.id == draft.id { self.mediaPickerDraft = nil }
+            if result.addedTasks.isEmpty {
+                self.showToast("所选媒体已在下载队列中", actionTitle: "去查看") { [weak self] in self?.jumpToDownloads() }
+            } else if result.autoDownloadApplied {
+                self.showToast("已添加 \(result.addedTasks.count) 个下载任务", actionTitle: "查看") { [weak self] in self?.jumpToDownloads() }
+            } else {
+                self.showToast("已加入队列（暂停中），可在下载页手动开始", actionTitle: "去下载") { [weak self] in self?.jumpToDownloads() }
+            }
         }
     }
 
@@ -671,19 +715,21 @@ public final class RouterCoordinator: ObservableObject, BridgeActionDelegate, We
                 return
             }
 
-            // PRD §6.5: single downloadable media AND no failed placeholders -> direct enqueue without dialog
+            // Single media skips the picker, but still checks for a previous download.
             if items.count == 1, let only = items.first, only.isSelectable {
-                let r = self.DownloadSchedulerEnqueueSingle(only)
-                if r.addedTasks.isEmpty {
-                    if resumedCount > 0 {
-                        self.showToast("已重新开始下载 \(resumedCount) 个暂停任务", actionTitle: "去查看") { [weak self] in self?.jumpToDownloads() }
+                self.requestDownload([only]) { [weak self] r in
+                    guard let self else { return }
+                    if r.addedTasks.isEmpty {
+                        if resumedCount > 0 {
+                            self.showToast("已重新开始下载 \(resumedCount) 个暂停任务", actionTitle: "去查看") { [weak self] in self?.jumpToDownloads() }
+                        } else {
+                            self.showToast("该媒体已在下载队列中", actionTitle: "去查看") { [weak self] in self?.jumpToDownloads() }
+                        }
+                    } else if r.autoDownloadApplied {
+                        self.showToast("已开始下载该媒体", actionTitle: "查看") { [weak self] in self?.jumpToDownloads() }
                     } else {
-                        self.showToast("该媒体已在下载队列中", actionTitle: "去查看") { [weak self] in self?.jumpToDownloads() }
+                        self.showToast("已加入队列（暂停中），可在下载页手动开始", actionTitle: "去下载") { [weak self] in self?.jumpToDownloads() }
                     }
-                } else if r.autoDownloadApplied {
-                    self.showToast("已开始下载该媒体", actionTitle: "查看") { [weak self] in self?.jumpToDownloads() }
-                } else {
-                    self.showToast("已加入队列（暂停中），可在下载页手动开始", actionTitle: "去下载") { [weak self] in self?.jumpToDownloads() }
                 }
                 return
             }
@@ -700,10 +746,6 @@ public final class RouterCoordinator: ObservableObject, BridgeActionDelegate, We
             )
             self.mediaPickerDraft = draft
         }
-    }
-
-    private func DownloadSchedulerEnqueueSingle(_ item: UnifiedMediaItem) -> BatchEnqueueResult {
-        return DownloadScheduler.shared.enqueueItems([item], sourceToast: false)
     }
 
     private func setTweetParsingBadge(_ tweetId: String, parsing: Bool) {

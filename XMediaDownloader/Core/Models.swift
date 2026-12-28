@@ -295,8 +295,9 @@ public struct ImageSequenceItem: Identifiable, Equatable {
     public var imageIndex: Int
     public var mediaOrder: Int
     public var localFilePath: String?
+    public var sourceTask: DownloadTask?
 
-    public init(urlOrig: String, urlLarge: String, previewUrl: String, imageMediaKey: String, imageIndex: Int, mediaOrder: Int, localFilePath: String? = nil) {
+    public init(urlOrig: String, urlLarge: String, previewUrl: String, imageMediaKey: String, imageIndex: Int, mediaOrder: Int, localFilePath: String? = nil, sourceTask: DownloadTask? = nil) {
         self.urlOrig = urlOrig
         self.urlLarge = urlLarge
         self.previewUrl = previewUrl
@@ -304,6 +305,7 @@ public struct ImageSequenceItem: Identifiable, Equatable {
         self.imageIndex = imageIndex
         self.mediaOrder = mediaOrder
         self.localFilePath = localFilePath
+        self.sourceTask = sourceTask
     }
 }
 
@@ -346,6 +348,19 @@ public struct DownloadTask: Codable, Identifiable, Equatable {
     public var originUserId: String
 
     public var isCompleted: Bool { status == .completed }
+
+    /// Preserve the original media identity and quality, without reusing the saved asset or task ID.
+    func redownloadItem(originTab: String) -> UnifiedMediaItem {
+        UnifiedMediaItem(
+            id: UUID().uuidString, tweetId: tweetId, tweetUrl: tweetUrl, kind: kind,
+            videoIndex: videoIndex, imageIndex: kind == .image ? 1 : nil, imageMediaKey: imageMediaKey,
+            mediaOrder: mediaOrder, quality: quality, qualityLabel: qualityLabel, format: format,
+            width: width ?? 0, height: height ?? 0, remoteUrl: remoteUrl,
+            thumbRemoteUrl: thumbRemoteUrl, previewUrl: thumbRemoteUrl, urlLarge: nil,
+            sourceKind: sourceKind, originTab: originTab, durationSec: nil,
+            buildState: .ready, inActiveQueue: false, downloadedBefore: isCompleted, defaultChecked: true
+        )
+    }
 
     public var isActiveInQueue: Bool { AppConstants.activeStatuses.contains(status.rawValue) }
 

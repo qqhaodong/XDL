@@ -1022,8 +1022,7 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
         downloadCurrentVideo()
     }
 
-    /// Download the video currently playing in this player. Explicit user tap always starts download
-    /// immediately (manual action per AC-24; does not mutate autoDownload setting or other tasks).
+    /// A player download starts immediately after any repeat-download confirmation (AC-24).
     public func downloadCurrentVideo() {
         guard !didStartCloseSequence, !isDownloadingCurrentFromPlayer else { return }
         guard let item = session.currentItem else {
@@ -1090,33 +1089,7 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
                     downloadedBefore: false,
                     defaultChecked: true
                 )
-                let activeKeys = DownloadDB.shared.activeDedupeKeys()
-                guard !activeKeys.contains(u.dedupeKey) else {
-                    // Another quality might be active or task paused — re-check paused tasks for this video and resume
-                    let pausedNow = self.findPausedTasksInDB(forVideoIndex: videoIndex, tweetId: item.tweetId)
-                    if !pausedNow.isEmpty {
-                        DownloadScheduler.shared.resumeManual(ids: pausedNow)
-                        self.showPlayerToast("已开始下载当前视频")
-                    } else {
-                        self.showPlayerToast("当前视频正在下载中")
-                    }
-                    return
-                }
-                DownloadScheduler.shared.startIfNeeded()
-                let res = DownloadScheduler.shared.enqueueItems([u], sourceToast: false)
-                if !res.addedTasks.isEmpty {
-                    // Explicit download tap in player always starts download immediately even if autoDownload OFF
-                    DownloadScheduler.shared.resumeManual(ids: res.addedTasks.map { $0.id })
-                    self.showPlayerToast("已开始下载当前视频（\(chosen.qualityDisplay)）")
-                } else {
-                    let pausedNow = self.findPausedTasksInDB(forVideoIndex: videoIndex, tweetId: item.tweetId)
-                    if !pausedNow.isEmpty {
-                        DownloadScheduler.shared.resumeManual(ids: pausedNow)
-                        self.showPlayerToast("已开始下载当前视频")
-                    } else {
-                        self.showPlayerToast("当前视频已在下载列表中")
-                    }
-                }
+                self.requestPlayerDownload(u)
             } catch let pe as ParseError {
                 self.showPlayerToast("解析失败：\(pe.message)")
             } catch {
@@ -1125,20 +1098,29 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
         }
     }
 
-    private func findPausedTasksInDB(forVideoIndex videoIndex: Int, tweetId: String) -> [String] {
-        return DownloadDB.shared.fetchAll()
-            .filter {
-                $0.status == .paused && $0.tweetId == tweetId && $0.kind.isVideoLike &&
-                ($0.videoIndex == videoIndex || ($0.videoIndex == nil && videoIndex == 1))
+    private func requestPlayerDownload(_ item: UnifiedMediaItem) {
+        DownloadScheduler.shared.startIfNeeded()
+        RouterCoordinator.shared.requestDownload([item], from: self) { [weak self] result in
+            guard let self else { return }
+            if !result.addedTasks.isEmpty {
+                if !result.autoDownloadApplied {
+                    DownloadScheduler.shared.resumeManual(ids: result.addedTasks.map { $0.id })
+                }
+                self.showPlayerToast("已开始下载当前视频（\(item.qualityLabel)）")
+            } else if let paused = DownloadDB.shared.fetchAll().first(where: { $0.dedupeKey == item.dedupeKey && $0.status == .paused }) {
+                DownloadScheduler.shared.resumeManual(ids: [paused.id])
+                self.showPlayerToast("已开始下载当前视频")
+            } else {
+                self.showPlayerToast("当前视频已在下载列表中")
             }
-            .map { $0.id }
+        }
     }
 
     private func findMatchingLocalTask(for item: PlayerItem) -> DownloadTask? {
         return DownloadDB.shared.fetchAll().first {
             $0.tweetId == item.tweetId && $0.kind.isVideoLike &&
             ($0.videoIndex == item.videoIndex || ($0.videoIndex == nil && item.videoIndex == 1)) &&
-            $0.status != .completed
+            ($0.isActiveInQueue || $0.pendingSave || ($0.isCompleted && $0.remoteUrl == session.currentStreamURLString))
         }
     }
 
@@ -1150,15 +1132,7 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
             return
         }
         if t.status == .completed {
-            if t.destType == "iosPhotos", let ref = t.destRef, !ref.isEmpty {
-                showPlayerToast("当前视频已在相簿「x download」中")
-            } else {
-                showPlayerToast("正在保存当前视频到相簿…")
-                Task { @MainActor in
-                    await DownloadScheduler.shared.authorizeAndSave(id: t.id)
-                    self.showPlayerToast("已保存到相簿（或在下载页查看）")
-                }
-            }
+            requestPlayerDownload(t.redownloadItem(originTab: session.currentItem?.originTab ?? t.originTab))
             return
         }
         if t.pendingSave || t.status == .pendingAuth {

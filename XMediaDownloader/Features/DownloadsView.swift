@@ -226,7 +226,8 @@ struct DownloadsView: View {
                         imageMediaKey: imgTask.imageMediaKey ?? u.id,
                         imageIndex: idx + 1,
                         mediaOrder: imgTask.mediaOrder,
-                        localFilePath: localPath
+                        localFilePath: localPath,
+                        sourceTask: imgTask
                     ))
                     if imgTask.id == t.id { tappedIdx = idx }
                 }

@@ -9,6 +9,167 @@ import MobileVLCKit
 @MainActor
 final class XDLRuntimeIntegrationTests: XCTestCase {
 
+    // Keep the test records isolated from any existing simulator downloads.
+    private func withDownloadFixture(kind: MediaKind, test: (UnifiedMediaItem) async throws -> Void) async throws {
+        let router = RouterCoordinator.shared
+        router.start()
+        let auto = SettingsStore.shared.settings.autoDownload
+        SettingsStore.shared.setAutoDownload(false)
+        let tid = String(UInt64.random(in: 1_000_000_000_000_000_000...9_999_999_999_999_999_999))
+        defer {
+            router.activeConfirm = nil
+            router.mediaPickerDraft = nil
+            router.dismissToast()
+            let ids = DownloadDB.shared.fetchAll().filter { $0.tweetId == tid }.map { $0.id }
+            DownloadScheduler.shared.pause(ids: ids)
+            DownloadDB.shared.delete(ids: ids)
+            DownloadScheduler.shared.refreshFromDB()
+            SettingsStore.shared.setAutoDownload(auto)
+        }
+        let image = kind == .image
+        try await test(UnifiedMediaItem(
+            id: UUID().uuidString, tweetId: tid, tweetUrl: "https://x.com/i/status/\(tid)", kind: kind,
+            videoIndex: image ? nil : 1, imageIndex: image ? 1 : nil, imageMediaKey: image ? "photo" : nil,
+            mediaOrder: 1, quality: image ? "orig" : "1280x720", qualityLabel: image ? "原图" : "720P",
+            format: image ? "jpg" : "mp4", width: 1280, height: 720,
+            remoteUrl: image ? "https://pbs.twimg.com/media/photo?format=jpg&name=orig" : "https://video.twimg.com/example.mp4",
+            thumbRemoteUrl: nil, previewUrl: nil, urlLarge: nil, sourceKind: .selfMedia, originTab: "home",
+            durationSec: nil, buildState: .ready, inActiveQueue: false, downloadedBefore: false, defaultChecked: true
+        ))
+    }
+
+    private func waitUntil(_ ready: () -> Bool) async throws {
+        for _ in 0..<100 {
+            if ready() { return }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTFail("Timed out waiting for download UI")
+    }
+
+    func testTweetRedownloadWaitsForConfirmationAndPreservesOriginal() async throws {
+        try await withDownloadFixture(kind: .image) { item in
+            let router = RouterCoordinator.shared
+            let db = DownloadDB.shared
+            let params: [String: Any] = [
+                "tweetId": item.tweetId, "tweetUrl": item.tweetUrl,
+                "items": [["type": "image", "urlOrig": item.remoteUrl]]
+            ]
+            func records() -> [DownloadTask] { db.fetchAll().filter { $0.tweetId == item.tweetId } }
+            router.handleDownloadTapped(params: params)
+            try await self.waitUntil { !records().isEmpty }
+            let original = try XCTUnwrap(records().first)
+            XCTAssertNil(router.activeConfirm)
+            try db.markCompleted(id: original.id, completedAt: Date(), destType: "iosPhotos", destRef: "original", fileSizeSaved: 10)
+
+            router.handleDownloadTapped(params: params)
+            try await self.waitUntil { router.activeConfirm != nil }
+            XCTAssertEqual(router.activeConfirm?.confirmTitle, "再次下载")
+            XCTAssertTrue(router.handleBack())
+            XCTAssertNil(router.activeConfirm)
+            XCTAssertEqual(records().map { $0.id }, [original.id])
+
+            router.handleDownloadTapped(params: params)
+            try await self.waitUntil { router.activeConfirm != nil }
+            let confirm = try XCTUnwrap(router.activeConfirm)
+            router.activeConfirm = nil
+            confirm.onConfirm(false)
+            XCTAssertEqual(records().count, 2)
+            XCTAssertEqual(db.fetch(id: original.id)?.destRef, "original")
+            XCTAssertEqual(records().filter { $0.status == .paused }.count, 1)
+        }
+    }
+
+    func testPickerRedownloadChecksCurrentHistoryAndOnlySelectedItems() async throws {
+        try await withDownloadFixture(kind: .video) { item in
+            let router = RouterCoordinator.shared
+            let db = DownloadDB.shared
+            var other = item
+            other.id = UUID().uuidString
+            other.quality = "1920x1080"
+            other.remoteUrl = "https://video.twimg.com/other.mp4"
+            let draft = MediaPickerDraft(tweetId: item.tweetId, tweetUrl: item.tweetUrl, items: [item, other],
+                                         domItemsSnapshot: [], videoDomCount: 2, originTab: "home")
+            router.mediaPickerDraft = draft
+            // The draft predates completion. Its downloadedBefore flag is stale.
+            _ = try self.completedTask(for: item)
+            router.confirmMediaPicker(draft.checkedIds)
+            XCTAssertTrue(router.activeConfirm?.message.contains("1 项已下载过") == true)
+            XCTAssertTrue(router.handleBack())
+            XCTAssertEqual(router.mediaPickerDraft, draft)
+            XCTAssertFalse(db.activeDedupeKeys().contains(other.dedupeKey))
+
+            router.confirmMediaPicker([other.id])
+            XCTAssertNil(router.activeConfirm)
+            XCTAssertNil(router.mediaPickerDraft)
+            XCTAssertTrue(db.activeDedupeKeys().contains(other.dedupeKey))
+            XCTAssertFalse(db.activeDedupeKeys().contains(item.dedupeKey))
+
+            // A paused copy takes precedence over a completed record.
+            _ = try db.enqueueBatch(items: [item], createdAt: Date(), autoDownload: false, originUserId: "")
+            var result: BatchEnqueueResult?
+            router.requestDownload([item]) { result = $0 }
+            XCTAssertNil(router.activeConfirm)
+            XCTAssertEqual(result?.addedTasks.count, 0)
+        }
+    }
+
+    private func completedTask(for item: UnifiedMediaItem) throws -> DownloadTask {
+        let db = DownloadDB.shared
+        let batch = try db.enqueueBatch(items: [item], createdAt: Date(), autoDownload: false, originUserId: "")
+        let task = try XCTUnwrap(batch.addedTasks.first)
+        try db.markCompleted(id: task.id, completedAt: Date(), destType: "fixture", destRef: "original", fileSizeSaved: 10)
+        return try XCTUnwrap(db.fetch(id: task.id))
+    }
+
+    func testFullScreenMediaRedownloadPresentsAlertBeforeEnqueue() async throws {
+        let root = try XCTUnwrap(UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+            .first { $0.isKeyWindow && $0.windowLevel == .normal }?.rootViewController)
+
+        for kind in [MediaKind.image, .video] {
+            try await withDownloadFixture(kind: kind) { item in
+                let task = try self.completedTask(for: item)
+                let controller: UIViewController
+                let tapDownload: () -> Void
+                if kind == .image {
+                    // Simulate swiping to a photo from a different tweet in the downloaded gallery.
+                    let photo = ImageSequenceItem(urlOrig: task.remoteUrl, urlLarge: "", previewUrl: "",
+                                                  imageMediaKey: "photo", imageIndex: 1, mediaOrder: 1, sourceTask: task)
+                    let viewer = ImageViewerViewController(items: [photo], initialIndex: 0, tweetId: "other",
+                                                           tweetUrl: "", onClosed: {}, onToast: { _ in })
+                    controller = viewer
+                    let button = try XCTUnwrap(viewer.view.subviews.compactMap { $0 as? UIButton }
+                        .first { $0.accessibilityLabel == "下载当前原图" })
+                    tapDownload = { button.sendActions(for: .touchUpInside) }
+                } else {
+                    let video = PlayerItem(title: "测试视频", videoIndex: 1, width: 1280, height: 720,
+                                           posterUrl: nil, localTask: task, tweetId: task.tweetId, tweetUrl: "")
+                    let player = PlayerViewController(session: PlayerSession(items: [video], initialVideoIndex: 1), onClosed: {})
+                    controller = player
+                    tapDownload = { player.simulateDownloadButtonTap() }
+                }
+                await withCheckedContinuation { continuation in
+                    root.present(controller, animated: false) { continuation.resume() }
+                }
+                defer { if root.presentedViewController === controller { root.dismiss(animated: false) } }
+                tapDownload()
+                try await self.waitUntil { controller.presentedViewController is UIAlertController }
+                let alert = try XCTUnwrap(controller.presentedViewController as? UIAlertController, kind.rawValue)
+                XCTAssertEqual(alert.actions.map { $0.title }, ["取消", "再次下载"])
+                XCTAssertEqual(alert.actions.first?.style, .cancel)
+                XCTAssertFalse(DownloadDB.shared.activeDedupeKeys().contains(item.dedupeKey))
+                try await self.waitUntil { !alert.isBeingPresented && alert.view.window != nil }
+                await withCheckedContinuation { continuation in
+                    alert.dismiss(animated: false) { continuation.resume() }
+                }
+                XCTAssertTrue(root.presentedViewController === controller)
+                await withCheckedContinuation { continuation in
+                    root.dismiss(animated: false) { continuation.resume() }
+                }
+            }
+        }
+    }
+
     final class PlaybackObserver: NSObject, VLCMediaPlayerDelegate {
         var didPlay = false
         var errorText: String?
@@ -50,7 +211,9 @@ final class XDLRuntimeIntegrationTests: XCTestCase {
         player.play()
 
         let deadline = Date().addingTimeInterval(25)
-        while Date() < deadline && !obs.didPlay && obs.errorText == nil {
+        // VLC can report playing before its video output finishes attaching on the main thread.
+        // Wait for playback to advance so teardown doesn't race that attachment.
+        while Date() < deadline && (!obs.didPlay || player.time.intValue <= 0) && obs.errorText == nil {
             try await Task.sleep(nanoseconds: 500_000_000)
         }
         let playing = player.isPlaying || obs.didPlay
