@@ -31,21 +31,26 @@
 
 <video src="https://raw.githubusercontent.com/qqhaodong/XDL/main/docs/videos/xdl-harmony-demo.mp4" controls width="800"></video>
 
-> 演示素材取自华为 `LMR-AL10`（HarmonyOS 7 / API 26）真机：下载加载 HUD、与 iOS 一致的入队提示、Iconfont 左箭头返回与原生播放器常驻控制栏、目录与下载设置页。
+> 演示素材取自华为 `LMR-AL10`（HarmonyOS 7 / API 26）真机：下载加载 HUD、与 iOS 一致的入队提示、Iconfont 左箭头返回与原生播放器控制栏、目录与下载设置页。
+>
+> *注：上方演示视频为历史版本录制，其中“自动横屏 / 控制栏常驻”已在最新 `ios`、`harmony` 分支改为“默认竖屏手动横屏 + 播放中 3.5 秒自动隐藏 + 单击画面显隐”。*
 
 ---
 
 ## 🌿 仓库分支结构
 
-本仓库按「**主分支集中全部研发资料 + 各端独立工程分支**」组织：
+本仓库按「**主分支只放研发资料 + 各端独立工程分支存放项目源码**」组织：
+
+- **`main` 分支不放项目源码**，只保留需求、原型、技术方案、汇报演示和安装包说明等研发资料。
+- **项目源码只放在各端分支**：iOS 源码只在 `ios` 分支，HarmonyOS 源码只在 `harmony` 分支。
 
 | 分支 | 分支链接 | 内容定位 | 获取方式 |
 | --- | --- | --- | --- |
-| **`main`（默认主分支）** | [tree/main](https://github.com/qqhaodong/XDL/tree/main) | **所有研发资料**（需求 PRD、交互原型、技术方案与研发文档、汇报材料与完整讲解视频、完整 Monorepo 源码、测试资料） | `git clone https://github.com/qqhaodong/XDL.git` |
-| **`ios`** | [tree/ios](https://github.com/qqhaodong/XDL/tree/ios) | **iOS 端独立工程分支**：分支根目录即为 Xcode 工程（`XMediaDownloader.xcodeproj`），附 `shared/` 共享脚本/规范与 iOS 验证截图 | `git clone -b ios https://github.com/qqhaodong/XDL.git` |
-| **`harmony`** | [tree/harmony](https://github.com/qqhaodong/XDL/tree/harmony) | **HarmonyOS 端独立工程分支**：分支根目录即为 DevEco Studio 工程（`entry/`、`AppScope/`、`oh-package.json5`），内置已同步 JS 资源可直接编译 | `git clone -b harmony https://github.com/qqhaodong/XDL.git` |
+| **`main`（默认主分支）** | [tree/main](https://github.com/qqhaodong/XDL/tree/main) | **研发资料（不含项目源码）**：需求 PRD、交互原型、技术方案与研发文档、汇报材料与讲解/演示视频、安装包说明 | `git clone https://github.com/qqhaodong/XDL.git` |
+| **`ios`** | [tree/ios](https://github.com/qqhaodong/XDL/tree/ios) | **iOS 端源码与独立工程分支**：分支根目录即为 Xcode 工程（`XMediaDownloader.xcodeproj`），附 `shared/` 共享脚本与 iOS 验证截图 | `git clone -b ios https://github.com/qqhaodong/XDL.git` |
+| **`harmony`** | [tree/harmony](https://github.com/qqhaodong/XDL/tree/harmony) | **HarmonyOS 端源码与独立工程分支**：分支根目录即为 DevEco Studio 工程（`entry/`、`AppScope/`、`oh-package.json5`），内置已同步 JS 资源可直接编译 | `git clone -b harmony https://github.com/qqhaodong/XDL.git` |
 
-> **LFS 提示**：仓库使用 Git LFS 管理超过 GitHub 单文件 100MB 限制的文件（`*.pptx` 与 `MobileVLCKit.framework` 框架二进制）。克隆前请安装 [Git LFS](https://git-lfs.com)（`brew install git-lfs`），或克隆后执行 `git lfs pull`。
+> **LFS 提示**：`main` 中的 `*.pptx` 以及 `ios` 分支中的 `MobileVLCKit.framework` 框架二进制使用 Git LFS 管理。拉取对应分支前建议安装 [Git LFS](https://git-lfs.com)（`brew install git-lfs`），或克隆后执行 `git lfs pull`。
 
 ---
 
@@ -69,7 +74,7 @@
 flowchart TB
     U[用户手指操作] --> UI[原生界面与底部四 Tab<br/>推文 · 搜索 · 下载 · 设置]
     UI --> WV[常驻业务 WebView<br/>iOS WKWebView / 鸿蒙 ArkWeb<br/>加载 X 官方网页与登录态]
-    UI --> NP[原生第三方播放器<br/>iOS MobileVLCKit / 鸿蒙 CcPlayer+Ijk<br/>自动横竖屏 · 控制栏常驻 · ↓ 下载]
+    UI --> NP[原生第三方播放器<br/>iOS MobileVLCKit / 鸿蒙 CcPlayer+Ijk<br/>默认竖屏手动切横屏 · 控制栏自动隐藏/单击切换 · ↓ 下载]
 
     WV -->|文档开始注入共享脚本<br/>7 个 JS 模块| JS[共享 Web 注入层<br/>00 桥适配 · 10 样式守护 · 15 导航守护<br/>20 卡片与下载按钮 · 30 媒体拦截<br/>40 本地快照 · 50 锚点恢复]
     JS -->|JSBridge（Origin 校验 + 参数校验）| BR[原生桥网关 BridgeGateway]
@@ -101,9 +106,9 @@ flowchart TB
 - 会话 Cookie **绝不发给解析站**；发往 `video.twimg.com` / `pbs.twimg.com` 的下载请求**不带 Cookie、不带跨站 Referer**。
 
 ### 3. 原生第三方播放器（双端体验一致）
-- **iOS**：`MobileVLCKit`（非网页 `<video>`），通过 `PlayerPresenter` 对前台窗口做 `.fullScreen` 模态呈现；宽屏视频自动横屏（`UIInterfaceOrientationLandscape` + `requestGeometryUpdate`），点关闭恢复竖屏。
-- **HarmonyOS**：`@seagazer/ccplayer` + `@ohos/ijkplayer`（`XComponent` 原生渲染面），宽屏自动横屏、窄屏竖屏；窗口方向安全恢复。
-- **控制栏永不隐藏**：顶栏、底栏与退出按钮**永不自动隐藏、单击屏幕也不隐藏**。
+- **iOS**：`MobileVLCKit`（非网页 `<video>`），全屏模态呈现；默认竖屏打开，横屏完全由用户手动控制，点关闭恢复竖屏。
+- **HarmonyOS**：`@seagazer/ccplayer` + `@ohos/ijkplayer`（`XComponent` 原生渲染面），默认竖屏打开，手动横竖屏选择跨视频切换保持；窗口方向安全恢复。
+- **控制栏自动隐藏与单击恢复**：播放中控制栏约 **3.5 秒自动隐藏**，**单击画面即可重新显示**（再次单击也可隐藏）；暂停或播放出错时控制栏保持显示不自动隐藏。
 - **播放器内 `↓ 下载` 按钮**：一键下载当前播放视频（蓝色胶囊），立即开始下载并用内部气泡提示结果，不打断当前播放。
 - **防弹关闭序列**：多重幂等保护 + 独立异常隔离 + 无条件移除定时器兜底，保证任何状态下都能退出回到竖屏首页，绝不卡死。
 
@@ -137,7 +142,7 @@ flowchart TB
 
 ---
 
-## 📂 主分支目录说明（全部研发资料）
+## 📂 主分支目录说明（仅研发资料，不含项目源码）
 
 ```text
 XDL/（main 主分支根目录）
@@ -154,26 +159,23 @@ XDL/（main 主分支根目录）
 │   ├── X媒体浏览器与下载器-方案汇报.pptx          # 汇报 PPT（Git LFS）
 │   ├── X媒体浏览器与下载器-完整演讲稿.md          # 完整演讲稿
 │   └── 汇报源文件与素材/                         # 幻灯片源码、设计说明与素材
-├── 04-源码工程/x-media-downloader/              # 完整 Monorepo 源码工程（自洽可构建）
-│   ├── apps/ios/                                # iOS Xcode 工程（含 MobileVLCKit xcframework，LFS）
-│   ├── apps/harmony/                            # HarmonyOS DevEco 工程（含 Iconfont SVG 与内置 JS 资源）
-│   ├── shared/                                  # 双端共享 Web 注入脚本与统一 SQLite DDL / 桥规范
-│   ├── scripts/                                 # 脚本同步、Ad Hoc 重签打包等工程脚本
-│   ├── tests/                                   # Playwright Web E2E 测试
-│   └── README.md                                # Monorepo 详细工程说明
 ├── 05-安装包与发布产物/
 │   └── README.md                                # 安装包说明（二进制统一存放于 GitHub Releases）
 └── docs/
-    ├── screenshots/                             # 精选无隐私敏感的真机验证截图
-    └── videos/                                  # README 演示封面图（视频本体在 Releases）
+    ├── screenshots/                             # 精选无隐私敏感的验证截图
+    └── videos/                                  # README 演示封面图与演示视频
 ```
+
+> **项目源码在哪里？**
+> - iOS 项目源码：[`ios` 分支](https://github.com/qqhaodong/XDL/tree/ios)（分支根目录即 `XMediaDownloader.xcodeproj`）
+> - HarmonyOS 项目源码：[`harmony` 分支](https://github.com/qqhaodong/XDL/tree/harmony)（分支根目录即 DevEco 工程）
 
 ### 关于未直接入库的中间产物（透明说明）
 为了保证公开仓库干净、体积合理、不含个人隐私，以下文件未放入 `main` Git 历史，但均有明确去向：
 - **签名与描述文件私钥**（`.p12`、`.p7b`、`.mobileprovision`）：涉及个人开发者凭据，绝不提交公开仓库。
 - **原始验证截图目录 `verification/`**：部分早期截图包含测试账号真实时间线封面，出于隐私保护仅将精选干净截图放入 `docs/screenshots/`。
 - **`03-方案汇报与演示` 下的 `audio/` 中间 TTS 配音分片（约 438MB）**：属于合成最终讲解视频时的中间素材，最终成品 **`讲解视频.mp4`（40MB）已完整收录**在本目录与 Release 中。
-- **`dSYMs` 调试符号包（约 887MB）与 `build/`、`oh_modules/`、`.hvigor/` 构建缓存**：不属于源码，鸿蒙依赖通过 `ohpm install` 拉取；`MobileVLCKit.xcframework` 编译必需的框架二进制已通过 **Git LFS** 保留，clone 拉取 LFS 后即可直接编译。
+- **`dSYMs` 调试符号包（约 887MB）与 `build/`、`oh_modules/`、`.hvigor/` 构建缓存**：不属于源码，鸿蒙依赖在 `harmony` 分支通过 `ohpm install` 拉取；`MobileVLCKit` 编译必需的框架二进制在 `ios` 分支通过 **Git LFS** 保留，clone 该分支并拉取 LFS 后即可编译。
 - **打包好的 IPA/HAP 安装包**：统一放在 **[GitHub Releases](https://github.com/qqhaodong/XDL/releases)**，避免 Git 历史膨胀。
 
 ---
@@ -191,12 +193,12 @@ XDL/（main 主分支根目录）
    open XMediaDownloader.xcodeproj
    ```
 3. 自行侧载签名：
-   - **推荐**：下载 Release 中的 `XMediaDownloader-iOS16-unsigned-latest.ipa`（已彻底去签名与描述文件），用你自己的证书/全能签/Sideloadly 签名安装。
-   - 或使用主分支 `04-源码工程/x-media-downloader/scripts/build_adhoc_ipa.py`（内置隔离临时 Keychain，不污染系统信任库）编译并重签为你自己的 Ad Hoc IPA。
-4. 运行单元测试（模拟器 XCTest，20/20 通过）：
+   - **推荐**：下载 Release 中的 `XMediaDownloader-iOS16-unsigned-latest.ipa`，用你自己的证书/全能签/AltStore/Sideloadly 签名安装。
+   - 或在 Xcode 打开 `ios` 分支的 `XMediaDownloader.xcodeproj`，配置自己的开发者签名后直接 Run / Archive 导出 IPA 侧载。
+4. 运行单元测试（iPhone 模拟器 XCTest）：
    ```bash
    xcodebuild test -project XMediaDownloader.xcodeproj -scheme XMediaDownloader \
-     -destination 'platform=iOS Simulator,name=iPhone Air'
+     -destination 'platform=iOS Simulator,name=iPhone 17'
    ```
 
 ### HarmonyOS（工程 API 12 基线，支持 API 26 真机）
