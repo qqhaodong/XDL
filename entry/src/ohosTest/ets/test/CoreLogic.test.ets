@@ -19,7 +19,7 @@ import { parseCookieHeader, parseUserIdFromTwid } from '../../../main/ets/sessio
 import { PlayerItem, PlayerSessionModel } from '../../../main/ets/player/PlayerSessionModel';
 import { RdbDatabase } from '../../../main/ets/persistence/RdbDatabase';
 import { SessionStateStore } from '../../../main/ets/persistence/DownloadDao';
-import { WebRegistry } from '../../../main/ets/web/WebHost';
+import { WebRegistry, WebSlot, isLoginLikeUrl } from '../../../main/ets/web/WebHost';
 import { AppRouter } from '../../../main/ets/features/AppRouter';
 import { common } from '@kit.AbilityKit';
 import { abilityDelegatorRegistry } from '@kit.TestKit';
@@ -51,6 +51,39 @@ function makeImageItem(tweetId: string, idx: number): UnifiedMediaItem {
 
 export default function coreLogicTest() {
   describe('XDLCoreLogicTest (API 12 baseline, built-in parse engine)', () => {
+
+    it('ColdStartKeepsNotificationsOutOfHomeAndRestoresTheTimeline', 0, () => {
+      const home = new WebSlot('home', 'home');
+      home.prepareColdStartReplay({
+        tabId: 'home', lastUrl: AppConstants.notificationsUrl, lastNonRootBackUrl: '',
+        anchorTweetId: '1234', anchorOffsetY: 9, scrollTop: 900, snapshotContextKey: 'notifications',
+        contextChainJson: '', ownerUserId: 'local_account', updatedAt: 1
+      });
+      expect(home.currentUrl).assertEqual('https://x.com/home');
+      expect(home.replayContextKey).assertEqual('home:foryou');
+      expect(home.anchorTweetId).assertEqual('1234');
+      expect(home.isReplayMode).assertTrue();
+      const search = new WebSlot('search', 'search');
+      search.prepareColdStartReplay({
+        tabId: 'search', lastUrl: AppConstants.exploreRoot, lastNonRootBackUrl: '',
+        anchorTweetId: '', anchorOffsetY: 0, scrollTop: 0, snapshotContextKey: 'search:arkts',
+        contextChainJson: '', ownerUserId: 'local_account', updatedAt: 1
+      });
+      expect(search.currentUrl).assertEqual(AppConstants.exploreRoot);
+      expect(search.replayContextKey).assertEqual('search:arkts');
+    });
+
+    it('LoginWaitsForAccountConfirmationAndVerificationPages', 0, () => {
+      const paths = ['/i/flow/login', '/i/flow/signup', '/i/jf', '/i/jf/verify',
+        '/account/access', '/onboarding', '/?mode=login', '/login?redirect_after_login=/home'];
+      for (let i = 0; i < paths.length; i++) {
+        expect(isLoginLikeUrl('https://x.com' + paths[i])).assertTrue();
+      }
+      expect(isLoginLikeUrl('about:blank')).assertTrue();
+      expect(isLoginLikeUrl('https://x.com/home?from=/login')).assertFalse();
+      expect(isLoginLikeUrl(AppConstants.exploreRoot)).assertFalse();
+      expect(isLoginLikeUrl(AppConstants.notificationsUrl)).assertFalse();
+    });
 
     it('TweetUrlNormalizer_acceptsTrustedAndRejectsPhishing', 0, () => {
       const r = TweetUrlNormalizer.normalize('twitter.com/Some_User/status/123456789012345?s=20&t=abc');
@@ -379,6 +412,11 @@ export default function coreLogicTest() {
           { contextKey: 'home:foryou', scrollTop: 0, scrollLocked: true } as BridgeParams, 'home'
         );
         expect(s.scrollTop).assertEqual(6800);
+
+        s.currentUrl = AppConstants.notificationsUrl + '/mentions';
+        s.contextKey = 'notifications';
+        s.persistSessionState('local_account');
+        expect(SessionStateStore.loadState('home')?.lastUrl ?? '').assertEqual(AppConstants.homeRoot);
 
         // 登录页 URL + 空锚点 + 非时间线 contextKey 直接落库也不得污染原位置与上下文
         s.contextKey = 'other';

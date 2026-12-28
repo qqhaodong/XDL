@@ -2,7 +2,7 @@
 
 ![HarmonyOS](https://img.shields.io/badge/HarmonyOS%20NEXT-API%2012%2B-red) ![ArkTS](https://img.shields.io/badge/语言-ArkTS%20Stage-orange) ![Tested](https://img.shields.io/badge/真机验证-HarmonyOS%207%20%2F%20API%2026-brightgreen)
 
-本分支为 **HarmonyOS 端独立工程分支**，分支根目录就是完整的 DevEco Studio 工程（`oh-package.json5`、`build-profile.json5`、`entry/`、`AppScope/`）。当前版本为 **1.1.0**，工程资源 `rawfile/scripts/` 已内置最新 Web 注入脚本，拉取即可用 DevEco Studio 同步编译。
+本分支为 **HarmonyOS 端独立工程分支**，分支根目录就是完整的 DevEco Studio 工程（`oh-package.json5`、`build-profile.json5`、`entry/`、`AppScope/`）。当前版本为 **1.1.1**，工程资源 `rawfile/scripts/` 已内置最新 Web 注入脚本，拉取即可用 DevEco Studio 同步编译。
 
 ## 分支导航
 - 全量研发资料与双端总览：[`main` 主分支](https://github.com/qqhaodong/XDL/tree/main)
@@ -19,7 +19,8 @@
 
 ## 技术栈与核心实现
 - **工程基线**：API 12（`apiCompatibleVersion = 12`），已在华为 `LMR-AL10`（HarmonyOS 7.0 / API 26）真机完成全链路测试。
-- **常驻网页与脚本注入**：ArkWeb 常驻 `home` 与 `search` 双业务 Web 槽（`Stack` + `Visibility` 切换不重建 WebView，切 Tab 不重载），`javaScriptOnDocumentStart` 注入 7 个脚本（`entry/src/main/resources/rawfile/scripts/`），源脚本同时放在 `shared/scripts/` 便于对照。
+- **登录与验证** 未登录时，推文和搜索页显示登录入口。从推文、搜索、通知或设置发起登录，都会在独立的 ArkWeb 页面打开 [X 官方登录页](https://x.com/i/flow/login)。该页面不注入业务脚本或原生桥接。若使用邮箱后卡在「确认你的帐户」，可以点「重新开始」，尝试用 [X 用户名](https://help.x.com/en/managing-your-account/change-x-handle) 登录。按 X 的提示完成所需验证后，应用会回到对应页面。
+- **常驻网页与脚本注入** 登录后，ArkWeb 常驻 `home` 与 `search` 双业务 Web 槽（`Stack` + `Visibility` 切换不重建 WebView，切 Tab 不重载），`javaScriptOnDocumentStart` 注入 7 个脚本（`entry/src/main/resources/rawfile/scripts/`），源脚本同时放在 `shared/scripts/` 便于对照。
 - **内置进程内解析**：`ParseEngine` 原生直连公开解析站三步解析获取高清 MP4 与图片直链；无自建后台、无 API Key；Cookie 绝不发给解析站。
 - **原生第三方播放器**：`@seagazer/ccplayer` + `@ohos/ijkplayer`（`XComponent` 原生渲染面）：
   - Iconfont 左箭头矢量返回按钮、蓝色 `↓ 下载` 按钮下载当前视频（不打断播放、内部气泡提示）；
@@ -35,7 +36,7 @@
 - **本地快照冷启动回放**：
   - 覆盖 `HomeTimeline`、新版 Explore 的 `genericTimelineQuery` / `explorePageQuery` 及 `api.x.com/graphql/` 路径。
   - 冷启动在 `EntryAbility.onCreate`（Web 组件绑定前）清理沙箱内历史 `Service Worker` 目录并拒绝后续 `register`（保留真实非空 `navigator.serviceWorker` 容器），防止旧 `sw.js` 劫持导航导致文档开始脚本不注入。
-  - 有首屏本地快照时走「轻量引导壳 `/notifications`（无首页内存缓存）→ 文档脚本就绪检查 → SPA 路由跳 `/home` → X 发起客户端 `HomeTimeline` XHR → 本地快照直接应答」链路，真机实测 `lookupHits=1, recordCalls=0`（首页 0 次网络刷新），再恢复滚动锚点。手动点「刷新」则退出回放走真实网络。
+  - 冷启动直接打开 `/home`，即使旧版保存的首页地址是 `/notifications`。通知从独立入口打开。应用仍会尝试回放本地时间线快照并恢复滚动位置，X 首屏可能包含网络加载的数据。手动点「刷新」可退出快照回放。
 - **目录授权与静默降级**：声明 `ohos.permission.FILE_ACCESS_PERSIST`（normal 级 `system_grant` 权限）；遵循华为系统限制（`Download` 根目录/子目录系统返回 `PERSISTENCE_FORBIDDEN` 不支持跨重启持久化），在设置中如实标注「会话授权」，后台下载完成自动静默写入用户目录或应用内导出目录，绝不擅自弹出全屏系统目录选择器遮挡播放器或菜单。
 
 ## 目录结构（分支根目录即工程）
@@ -70,7 +71,7 @@
 
 ## 未签名鸿蒙客户端下载
 
-可直接从 Release 下载未签名 HAP（用你自己的调试证书签名后安装）：[`XMediaDownloader-HarmonyOS-unsigned-latest.hap`](https://github.com/qqhaodong/XDL/releases/download/v1.1.0/XMediaDownloader-HarmonyOS-unsigned-latest.hap)。Release（v1.1.0）中只保留未签名 iOS 与未签名鸿蒙客户端。
+可直接从 Release 下载未签名 HAP（用你自己的调试证书签名后安装）：[`XMediaDownloader-HarmonyOS-unsigned-latest.hap`](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XMediaDownloader-HarmonyOS-unsigned-latest.hap)。Release（v1.1.1）中只保留未签名 iOS 与未签名鸿蒙客户端。
 
 ## 构建与侧载安装
 

@@ -18,7 +18,7 @@ import { DownloadScheduler, isOnWiFiNow } from '../download/DownloadScheduler';
 import { StorageExporter } from '../download/StorageExporter';
 import { DiagnosticsKit } from '../diagnostics/DiagnosticsKit';
 import { BridgeBus, BridgeDelegate } from '../web/BridgeGateway';
-import { WebRegistry, WebSlot, isTimelineContextKey } from '../web/WebHost';
+import { WebRegistry, WebSlot, isTimelineContextKey, isLoginLikeUrl } from '../web/WebHost';
 import { ScriptLoader } from '../web/ScriptLoader';
 import { PlayerItem, PlayerSessionModel } from '../player/PlayerSessionModel';
 
@@ -150,10 +150,10 @@ export class AppRouter implements BridgeDelegate {
       this.pushStack = [];
       this.dismissLoginInternal();
       this.mediaPickerDraft = undefined;
-      const h = WebRegistry.shared().slots.get('home');
-      if (h !== undefined) h.isReplayMode = false;
-      const s = WebRegistry.shared().slots.get('search');
-      if (s !== undefined) s.isReplayMode = false;
+      WebRegistry.shared().remove('home');
+      WebRegistry.shared().remove('search');
+      this.homeResumeTip = '';
+      this.searchResumeTip = '';
       this.initialHomeUrl = AppConstants.homeRoot;
       this.initialSearchUrl = AppConstants.exploreRoot;
       this.notify();
@@ -204,8 +204,8 @@ export class AppRouter implements BridgeDelegate {
 
     // Cold start snapshot replay preparation (logged-in users with previous session state)
     if (SessionManager.shared().isLoggedIn) {
-      this.prepareColdStartReplay('home', AppConstants.homeRoot, 'home:foryou');
-      this.prepareColdStartReplay('search', AppConstants.exploreRoot, 'explore:default');
+      this.prepareColdStartReplay('home');
+      this.prepareColdStartReplay('search');
     }
 
     this.initialized = true;
@@ -213,7 +213,7 @@ export class AppRouter implements BridgeDelegate {
     this.notify();
   }
 
-  private prepareColdStartReplay(tabId: string, rootUrl: string, defaultContextKey: string): void {
+  private prepareColdStartReplay(tabId: string): void {
     const saved = SessionStateStore.loadState(tabId);
     if (saved === undefined) return;
     const curOwner = SessionManager.shared().currentUserId;
@@ -221,34 +221,12 @@ export class AppRouter implements BridgeDelegate {
     if (saved.lastUrl.length === 0) return;
 
     const slot = WebRegistry.shared().getOrCreate(tabId, tabId);
-    let cleanCtx = saved.snapshotContextKey.length > 0 ? saved.snapshotContextKey : defaultContextKey;
-    if (cleanCtx.indexOf('detail:') === 0 || cleanCtx === 'notifications') cleanCtx = defaultContextKey;
-    slot.contextKey = cleanCtx;
-    slot.replayContextKey = cleanCtx;
-    slot.isReplayMode = true;
-    slot.replayAnchorRestored = false;
-    slot.clearMergedReplayCache();
-    slot.anchorTweetId = saved.anchorTweetId;
-    slot.anchorOffsetY = saved.anchorOffsetY;
-    slot.scrollTop = saved.scrollTop;
-    // Arm SPA cold-start replay only for home when a first-page HomeTimeline snapshot actually exists in DB.
-    if (tabId === 'home') {
-      try {
-        const hit = SnapshotStore.shared().lookup(cleanCtx, 'HomeTimeline', '{}', '').hit;
-        if (hit) {
-          slot.pendingColdReplaySpa = true;
-          slot.coldReplaySpaTarget = rootUrl;
-        }
-      } catch (e) {}
-    }
+    slot.prepareColdStartReplay(saved);
     if (tabId === 'home') this.homeResumeTip = '已为你开启本地浏览快照加速，首屏可即时恢复';
     else this.searchResumeTip = '已为你开启本地浏览快照加速，首屏可即时恢复';
 
     // Fallback anchor restore after anchorRestoreTimeoutMs if markFirstScreenReady does not arrive
     setTimeout(() => {
-      if (slot.pendingColdReplaySpa) {
-        slot.finishOrReloadColdReplay(`3.5s fallback`, 0);
-      }
       if (slot.isReplayMode && !slot.replayAnchorRestored) {
         this.restoreAnchorInSlot(slot);
       }
@@ -410,7 +388,6 @@ export class AppRouter implements BridgeDelegate {
     this.loginPollTimer = setInterval(() => {
       this.checkLoginCompletion();
     }, 1200);
-    this.showToast('请在官方网页完成登录，原生不会读取密码');
     this.notify();
   }
 
@@ -431,16 +408,18 @@ export class AppRouter implements BridgeDelegate {
   checkLoginCompletion(): void {
     const lp = this.loginPresentation;
     if (lp === undefined) return;
+    const slot = WebRegistry.shared().slots.get(lp.slotKey);
+    if (slot === undefined) return;
+    // X can advance its sign-in flow without a new page-end event.
+    let curUrl: string;
+    try { curUrl = slot.controller.getUrl(); } catch (e) { return; }
+    if (!curUrl.startsWith('https://') || !TweetUrlNormalizer.isTrustedXHost(TweetUrlNormalizer.extractHost(curUrl)) ||
+      isLoginLikeUrl(curUrl)) return;
+
     SessionManager.shared().refreshFromWebCookies();
     if (!SessionManager.shared().isLoggedIn) return;
 
-    const slot = WebRegistry.shared().slots.get(lp.slotKey);
-    const curUrl = slot !== undefined ? slot.currentUrl : lp.targetUrl;
-    const path = TweetUrlNormalizer.extractPath(curUrl);
-    if (path.indexOf('/i/flow/login') >= 0 || path.indexOf('/i/flow/signup') >= 0 || path.indexOf('/i/jf') === 0 || (path.indexOf('/onboarding') >= 0 && curUrl.indexOf('mode=login') >= 0)) return;
-
     // Login succeeded
-    SessionManager.shared().refreshFromWebCookies();
     const targetKind = lp.targetKind;
     this.dismissLoginInternal();
     this.showToast('登录成功');
@@ -476,8 +455,9 @@ export class AppRouter implements BridgeDelegate {
   private navigateResidentToRootIfNeeded(kind: string, rootUrl: string): void {
     const s = WebRegistry.shared().getOrCreate(kind, kind);
     s.isReplayMode = false;
-    const path = TweetUrlNormalizer.extractPath(s.currentUrl);
-    if (s.currentUrl.length === 0 || path.indexOf('login') >= 0 || path.indexOf('/i/flow') >= 0) {
+    if (!s.initialLoaded) {
+      s.currentUrl = rootUrl;
+    } else if (kind === 'home' || isLoginLikeUrl(s.currentUrl)) {
       s.navigateTo(rootUrl);
     }
   }
@@ -570,8 +550,6 @@ export class AppRouter implements BridgeDelegate {
     slot.isManualRefreshing = true;
     slot.isReplayMode = false;
     slot.clearMergedReplayCache();
-    const wasColdSpa = slot.pendingColdReplaySpa;
-    slot.cancelColdReplaySpa();
     SnapshotStore.shared().clearProtectedLocks();
     if (slotKey === 'home') this.homeResumeTip = '';
     else this.searchResumeTip = '';
@@ -579,8 +557,7 @@ export class AppRouter implements BridgeDelegate {
     slot.runJs(ScriptLoader.disableSnapshotReplayJS());
     slot.runJs(ScriptLoader.captureAnchorJS);
     try {
-      if (wasColdSpa) slot.navigateTo(slot.coldReplaySpaTarget.length > 0 ? slot.coldReplaySpaTarget : AppConstants.homeRoot);
-      else slot.controller.refresh();
+      slot.controller.refresh();
     } catch (e) {}
 
     const token = Date.now();
@@ -1231,12 +1208,11 @@ export class AppRouter implements BridgeDelegate {
     } else {
       // Auxiliary notification or login container
       WebRegistry.shared().slots.forEach((s: WebSlot) => {
-        if (s.kind === sourceKind || (sourceKind === 'home' && p.contextKey === 'notifications')) slot = s;
+        if (s.kind === sourceKind) slot = s;
       });
     }
     const url = p.url ?? '';
     if (slot !== undefined) {
-      if (slot.pendingColdReplaySpa && url.indexOf('/notifications') >= 0) return;
       if (url.length > 0) slot.currentUrl = url;
       if (p.contextKey !== undefined && p.contextKey.length > 0 && slot.kind !== 'notifications' && slot.kind !== 'login') {
         slot.contextKey = p.contextKey;
@@ -1309,12 +1285,6 @@ export class AppRouter implements BridgeDelegate {
 
   handleFirstScreenReady(p: BridgeParams, sourceKind: string): void {
     const slot = WebRegistry.shared().slots.get(sourceKind);
-    if (slot !== undefined && slot.pendingColdReplaySpa) {
-      slot.cancelColdReplaySpa();
-      slot.currentUrl = slot.coldReplaySpaTarget.length > 0 ? slot.coldReplaySpaTarget : AppConstants.homeRoot;
-      slot.persistSessionState(SessionManager.shared().currentUserId);
-      this.notify();
-    }
     if (slot === undefined || !slot.isReplayMode || slot.replayAnchorRestored) return;
     this.restoreAnchorInSlot(slot);
     this.showToast('已恢复上次浏览内容');

@@ -111,7 +111,9 @@ export class SessionManager {
   refreshFromWebCookies(forceSave: boolean = false): void {
     try {
       const xHeader = webview.WebCookieManager.fetchCookieSync('https://x.com/');
-      const tHeader = webview.WebCookieManager.fetchCookieSync('https://twitter.com/');
+      // ArkWeb may report a missing cookie for the legacy domain after an x.com-only sign-in.
+      let tHeader = '';
+      try { tHeader = webview.WebCookieManager.fetchCookieSync('https://twitter.com/'); } catch (e) {}
       const xCookies = parseCookieHeader(xHeader, '.x.com');
       const tCookies = parseCookieHeader(tHeader, '.twitter.com');
       this.updateAuthState(xCookies.concat(tCookies));

@@ -6,8 +6,6 @@ import { utf8Decode } from '../core/Utf8';
  */
 export class ScriptLoader {
   private static cachedBusiness: string | undefined = undefined;
-  private static cachedLogin: string | undefined = undefined;
-  private static cachedAdapterOnly: string = '';
 
   static readonly businessScriptNames: string[] = [
     '00-bridge-adapter.js',
@@ -48,20 +46,6 @@ export class ScriptLoader {
     );
     ScriptLoader.cachedBusiness = parts.join('\n\n');
     return ScriptLoader.cachedBusiness;
-  }
-
-  /** P-05 login container: only bridge adapter, NO download/media scripts injected. */
-  static loginOnlyBundle(): string {
-    if (ScriptLoader.cachedLogin !== undefined) return ScriptLoader.cachedLogin;
-    ScriptLoader.cachedLogin = '/* === 00-bridge-adapter.js === */\n' + ScriptLoader.loadRawFile('scripts/00-bridge-adapter.js');
-    return ScriptLoader.cachedLogin;
-  }
-
-  static adapterOnlyBundle(): string {
-    if (ScriptLoader.cachedAdapterOnly.length === 0) {
-      ScriptLoader.cachedAdapterOnly = ScriptLoader.loadRawFile('scripts/00-bridge-adapter.js');
-    }
-    return ScriptLoader.cachedAdapterOnly;
   }
 
   static trustedRules(): string[] {

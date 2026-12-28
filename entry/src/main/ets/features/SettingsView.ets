@@ -9,6 +9,7 @@ import { DownloadScheduler } from '../download/DownloadScheduler';
 
 @Component
 export struct SettingsView {
+  @Prop loggedIn: boolean = false;
   @State versionTapCount: number = 0;
   @State rootDirTick: number = 0;
   private lastVersionTapMs: number = 0;
@@ -91,14 +92,14 @@ export struct SettingsView {
         // Group 1: 账号与通知
         this.sectionHeader('账号与通知')
         Column() {
-          this.chevronRow('X 通知', SessionManager.shared().isLoggedIn ? '' : '需登录', () => {
+          this.chevronRow('X 通知', this.loggedIn ? '' : '需登录', () => {
             this.router().openNotificationsEntry();
           })
           this.divider()
           Row() {
             Column({ space: 3 }) {
               Text('当前账号').fontSize(15).fontColor('#111827')
-              if (SessionManager.shared().isLoggedIn) {
+              if (this.loggedIn) {
                 Text(`${SessionManager.shared().screenName.length > 0 ? SessionManager.shared().screenName + ' · ' : ''}${SessionManager.shared().currentUserId.length > 0 ? 'UID ' + SessionManager.shared().currentUserId : ''}`)
                   .fontSize(11).fontColor('#6B7280')
               } else {
@@ -107,7 +108,7 @@ export struct SettingsView {
             }
             .alignItems(HorizontalAlign.Start)
             Blank()
-            if (!SessionManager.shared().isLoggedIn) {
+            if (!this.loggedIn) {
               Button('去登录').fontSize(12).fontColor(Color.White).backgroundColor('#1D9BF0')
                 .height(32).borderRadius(16)
                 .onClick(() => { this.router().requestLogin('homeTimeline'); })
@@ -117,7 +118,7 @@ export struct SettingsView {
           .padding({ left: 16, right: 14, top: 12, bottom: 12 })
 
           this.divider()
-          if (SessionManager.shared().isLoggedIn) {
+          if (this.loggedIn) {
             Row() {
               Text('退出登录 / 切换账号').fontSize(15).fontColor('#111827').layoutWeight(1)
               Button('切换').fontSize(12).backgroundColor('#F3F4F6').fontColor('#111827').height(32)
@@ -252,7 +253,7 @@ export struct SettingsView {
           Row() {
             Text('版本号与开发者设置').fontSize(15).fontColor('#111827')
             Blank()
-            Text('1.1.0 (1001000)').fontSize(13).fontColor('#6B7280')
+            Text('1.1.1 (1001001)').fontSize(13).fontColor('#6B7280')
           }
           .width('100%')
           .padding({ left: 16, right: 14, top: 13, bottom: 13 })

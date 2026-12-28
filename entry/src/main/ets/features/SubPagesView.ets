@@ -8,7 +8,7 @@ import { ParseEngine } from '../parse/ParseEngine';
 import { DiagnosticsKit } from '../diagnostics/DiagnosticsKit';
 import { DownloadScheduler } from '../download/DownloadScheduler';
 import { utf8Decode, utf8Encode } from '../core/Utf8';
-import { BusinessWebHost, ExternalWebHost, WebRegistry } from '../web/WebHost';
+import { BusinessWebHost, ExternalWebHost, LoginWebHost, WebRegistry, X_LOGIN_URL } from '../web/WebHost';
 import { AppRouter, PushPageItem, LoginPresentationModel, MediaPickerDraftModel, ConfirmRequestModel } from './AppRouter';
 
 function loadRawLicense(fileName: string): string {
@@ -416,6 +416,7 @@ export struct PushWebPageView {
  */
 @Component
 export struct LoginOverlayView {
+  @State loginHint: string = '';
   @Prop login: LoginPresentationModel = { id: '', targetKind: '', targetUrl: '', slotKey: '' };
 
   aboutToDisappear(): void {
@@ -442,22 +443,24 @@ export struct LoginOverlayView {
           Text('X 官方网页 · 原生不读取密码').fontSize(10).fontColor('#6B7280')
         }
         .alignItems(HorizontalAlign.Center).layoutWeight(1)
-        Text('').width(50)
+        Button('重新开始')
+          .fontSize(13).fontColor('#1D9BF0').backgroundColor(Color.Transparent)
+          .onClick(() => {
+            const slot = WebRegistry.shared().slots.get(this.login.slotKey);
+            if (slot !== undefined) slot.navigateTo(X_LOGIN_URL);
+          })
       }
       .width('100%').height(54).padding({ left: 10, right: 12 })
       .backgroundColor(Color.White).border({ width: { bottom: 1 }, color: '#EEF0F2' })
 
-      BusinessWebHost({
+      LoginWebHost({
         slotKey: this.login.slotKey,
-        kind: 'login',
-        startUrl: this.login.targetUrl,
-        contextKey: 'login',
-        isActive: true
+        onLoginHint: (hint: string) => { this.loginHint = hint; }
       })
         .layoutWeight(1)
 
-      Text('密码、验证码与两步验证均在 x.com 官方网页完成；Cookie 加密备份在本机安全存储（Asset Store）。')
-        .fontSize(11).fontColor('#6B7280')
+      Text(this.loginHint || '「使用密码」没有反应？点「重新开始」，试用 X 用户名（@ 后的部分）登录。请按网页提示完成验证。')
+        .fontSize(12).fontColor(this.loginHint ? '#B45309' : '#4B5563')
         .padding({ left: 14, right: 14, top: 8, bottom: 10 })
         .width('100%').backgroundColor('#F9FAFB')
     }

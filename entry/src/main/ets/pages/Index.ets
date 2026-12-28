@@ -4,6 +4,7 @@ import { AppConstants } from '../core/AppConstants';
 import { AppRouter, TabId, PushPageItem, LoginPresentationModel, MediaPickerDraftModel, ConfirmRequestModel, ImageViewerLaunchModel } from '../features/AppRouter';
 import { PlayerSessionModel } from '../player/PlayerSessionModel';
 import { BusinessWebHost } from '../web/WebHost';
+import { SessionManager } from '../session/SessionManager';
 import { DownloadsView } from '../features/DownloadsView';
 import { SettingsView } from '../features/SettingsView';
 import { SettingsSubPageView, PushWebPageView, LoginOverlayView, MediaPickerOverlay, ConfirmDialogOverlay } from '../features/SubPagesView';
@@ -25,6 +26,7 @@ struct Index {
   @State hudTextUi: string = '';
   @State pushStackUi: PushPageItem[] = [];
   @State loginOpenUi: boolean = false;
+  @State loggedInUi: boolean = false;
   @State pickerOpenUi: boolean = false;
   @State viewerOpenUi: boolean = false;
   @State confirmOpenUi: boolean = false;
@@ -45,6 +47,7 @@ struct Index {
       this.hudTextUi = router.downloadHudText;
       this.pushStackUi = router.pushStack.slice();
       this.loginOpenUi = router.loginPresentation !== undefined;
+      if (!this.loginOpenUi) this.loggedInUi = SessionManager.shared().isLoggedIn;
       this.pickerOpenUi = router.mediaPickerDraft !== undefined;
       this.viewerOpenUi = router.imageViewer !== undefined;
       this.confirmOpenUi = router.activeConfirm !== undefined;
@@ -94,10 +97,12 @@ struct Index {
             .margin({ right: 8 })
             .onClick(() => { AppRouter.shared().openNotificationsEntry(); })
         }
-        Button('刷新')
-          .fontSize(12).fontColor('#374151').backgroundColor('#F3F4F6')
-          .height(32).borderRadius(16)
-          .onClick(() => { AppRouter.shared().manualRefreshBusiness(kind); })
+        if (this.loggedInUi) {
+          Button('刷新')
+            .fontSize(12).fontColor('#374151').backgroundColor('#F3F4F6')
+            .height(32).borderRadius(16)
+            .onClick(() => { AppRouter.shared().manualRefreshBusiness(kind); })
+        }
       }
       .width('100%')
       .height(48)
@@ -168,39 +173,38 @@ struct Index {
 
   @Builder
   tabContentLayer(kind: string, r: AppRouter) {
-    if (kind === 'home') {
+    if (kind === 'home' || kind === 'search') {
       Column() {
-        this.businessTopBar('推文', 'home', this.selectedTabUi === TabId.Home, r.homeResumeTip)
-        BusinessWebHost({
-          slotKey: 'home',
-          kind: 'home',
-          startUrl: r.initialHomeUrl,
-          contextKey: 'home:foryou',
-          isActive: this.selectedTabUi === TabId.Home && r.pushStack.length === 0
-        })
-          .layoutWeight(1)
+        this.businessTopBar(kind === 'home' ? '推文' : '搜索', kind, this.selectedTabUi === kind,
+          this.loggedInUi ? (kind === 'home' ? r.homeResumeTip : r.searchResumeTip) : '')
+        if (this.loggedInUi) {
+          BusinessWebHost({
+            slotKey: kind,
+            kind: kind,
+            startUrl: kind === 'home' ? r.initialHomeUrl : r.initialSearchUrl,
+            contextKey: kind === 'home' ? 'home:foryou' : 'explore:default',
+            isActive: this.selectedTabUi === kind && this.pushStackUi.length === 0
+          })
+            .layoutWeight(1)
+        } else {
+          // Keep the login form in one dedicated Web surface, including on first launch.
+          Column({ space: 18 }) {
+            Text(kind === 'home' ? '登录后查看推文' : '登录后使用搜索')
+              .fontSize(18).fontWeight(FontWeight.Medium).fontColor('#111827')
+            Button('登录 X 账号')
+              .height(44).padding({ left: 32, right: 32 }).backgroundColor('#1D9BF0')
+              .onClick(() => { AppRouter.shared().requestLogin(kind === 'home' ? 'homeTimeline' : 'explore'); })
+          }
+          .width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
+        }
       }
       .width('100%').height('100%')
-      .visibility(this.selectedTabUi === TabId.Home ? Visibility.Visible : Visibility.Hidden)
-    } else if (kind === 'search') {
-      Column() {
-        this.businessTopBar('搜索', 'search', this.selectedTabUi === TabId.Search, r.searchResumeTip)
-        BusinessWebHost({
-          slotKey: 'search',
-          kind: 'search',
-          startUrl: r.initialSearchUrl,
-          contextKey: 'explore:default',
-          isActive: this.selectedTabUi === TabId.Search && r.pushStack.length === 0
-        })
-          .layoutWeight(1)
-      }
-      .width('100%').height('100%')
-      .visibility(this.selectedTabUi === TabId.Search ? Visibility.Visible : Visibility.Hidden)
+      .visibility(this.selectedTabUi === kind ? Visibility.Visible : Visibility.Hidden)
     } else if (kind === 'downloads') {
       DownloadsView()
         .visibility(this.selectedTabUi === TabId.Downloads ? Visibility.Visible : Visibility.Hidden)
     } else {
-      SettingsView()
+      SettingsView({ loggedIn: this.loggedInUi })
         .visibility(this.selectedTabUi === TabId.Settings ? Visibility.Visible : Visibility.Hidden)
     }
   }
