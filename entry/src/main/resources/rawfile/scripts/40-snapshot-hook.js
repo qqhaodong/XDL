@@ -288,6 +288,8 @@
       try {
         resp.clone().text().then(function (txt) { recordResponse(meta, resp.status, txt, resp.url); });
       } catch (_) {}
+      // 首页快照未命中、走真实网络首屏时也要通知原生做位置恢复，避免干等原生 3s 超时
+      notifyFirstScreenRendered(meta.vars.cursor || '');
       return resp;
     });
   }
@@ -355,15 +357,21 @@
     origSend.call(xhr, body);
   }
 
-  // 3. 回放恢复期抑制非用户手势程序化跳顶（窗口期由原生开启，默认 4s）
+  // 3. 回放恢复期抑制非用户手势程序化跳顶（窗口期由原生开启；同时拦截 window.scroll，X 前端两种方法都会调）
   var origScrollTo = window.scrollTo;
-  window.scrollTo = function (x, y) {
+  window.__XDL__.__origScrollTo = origScrollTo;
+  function guardedProgrammaticScroll(x, y) {
+    if (window.__XDL__._anchorRestoreInternalScroll) {
+      return origScrollTo.apply(window, arguments);
+    }
     if (Date.now() < state.lockScrollUntil) {
       var top = (typeof x === 'object' && x !== null) ? x.top : y;
-      if ((top || 0) === 0) return; // 忽略程序性 scrollTo(0,0)，用户真实触摸滚动不走 window.scrollTo
+      if ((top || 0) === 0) return; // 忽略程序性跳顶 scrollTo/scroll(0)，用户真实触摸滚动不走 window.scrollTo
     }
     return origScrollTo.apply(window, arguments);
-  };
+  }
+  window.scrollTo = guardedProgrammaticScroll;
+  window.scroll = guardedProgrammaticScroll;
 
   window.__XDL__.setSnapshotReplay = function (enabled, contextKey) {
     state.replayEnabled = !!enabled;

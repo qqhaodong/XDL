@@ -26,8 +26,7 @@ function fmtTime(ms: number): string {
  * Full-screen native video player overlay.
  * - Third-party engine: CcPlayer controller bound to Ijk kernel (NEVER web <video>).
  * - Immediate open (<100ms) with poster + loading + close button; local-first for downloaded videos.
- * - O6: width>height landscape, height>width portrait, square portrait; manual toggle override;
- *   ONE first-frame correction; switching video clears manual override.
+ * - 默认竖屏（横屏由用户手动切换）；控制栏播放中 3.5s 自动隐藏，单击画面切换显隐。
  */
 @Component
 export struct PlayerPage {
@@ -51,6 +50,7 @@ export struct PlayerPage {
   private engine: HybridPlayerEngine | undefined = undefined;
   private xcId: string = `xdl_player_${Date.now()}`;
   private hideTimer: number = -1;
+  private isSliderDragging: boolean = false;
   private seekTipTimer: number = -1;
   private loadGen: number = 0;
   private closingDone: boolean = false;
@@ -112,10 +112,27 @@ export struct PlayerPage {
   }
 
   private scheduleHideControls(): void {
-    // Never auto-hide controls: user explicitly requires persistent controls & ✕ close button
     if (this.hideTimer !== -1) { clearTimeout(this.hideTimer); this.hideTimer = -1; }
-    this.controlsVisibleUi = true;
-    this.session.controlsVisible = true;
+    // 仅在播放中、非拖进度条、非关闭流程时安排 3.5 秒自动隐藏
+    if (this.session.phase !== PlayerPhase.Playing || this.session.isClosing || this.isSliderDragging) return;
+    this.hideTimer = setTimeout(() => {
+      this.hideTimer = -1;
+      if (this.session.phase === PlayerPhase.Playing && !this.session.isClosing && !this.isSliderDragging && this.seekTipText.length === 0) {
+        this.controlsVisibleUi = false;
+        this.session.controlsVisible = false;
+        this.uiTick++;
+      }
+    }, 3500);
+  }
+
+  private setControlsVisible(visible: boolean): void {
+    if (this.session.isClosing) return;
+    if (!visible && (this.session.phase === PlayerPhase.Error || this.errorUi.length > 0)) return;
+    if (this.hideTimer !== -1) { clearTimeout(this.hideTimer); this.hideTimer = -1; }
+    this.controlsVisibleUi = visible;
+    this.session.controlsVisible = visible;
+    this.uiTick++;
+    if (visible) this.scheduleHideControls();
   }
 
   private showPlayerTip(text: string): void {
@@ -145,6 +162,8 @@ export struct PlayerPage {
       this.session.errorMessage = msg;
       this.playingUi = false;
       this.controlsVisibleUi = true;
+      this.session.controlsVisible = true;
+      this.scheduleHideControls();
       this.uiTick++;
     };
     e.onVideoSizeExternal = (w: number, h: number) => {
@@ -159,11 +178,14 @@ export struct PlayerPage {
       if (!this.session.isClosing && this.session.phase !== PlayerPhase.Error) {
         this.session.phase = playing ? PlayerPhase.Playing : (this.session.phase === PlayerPhase.Loading ? PlayerPhase.Loading : PlayerPhase.Paused);
       }
+      if (this.controlsVisibleUi && this.hideTimer === -1) this.scheduleHideControls();
       this.uiTick++;
     };
     e.onCompletedExternal = () => {
       this.playingUi = false;
       this.controlsVisibleUi = true;
+      this.session.controlsVisible = true;
+      this.scheduleHideControls();
       this.uiTick++;
     };
   }
@@ -203,7 +225,7 @@ export struct PlayerPage {
       if (v.width !== undefined && v.height !== undefined && (item.width === 0 || item.height === 0)) {
         item.width = v.width;
         item.height = v.height;
-        this.session.applyAutoOrientation();
+        this.session.notifyState();
       }
       return v.url;
     });
@@ -219,6 +241,9 @@ export struct PlayerPage {
     this.durationUi = 0;
     this.playingUi = false;
     this.controlsVisibleUi = true;
+    this.session.controlsVisible = true;
+    this.isSliderDragging = false;
+    this.scheduleHideControls();
     this.landscapeUi = this.session.landscapeMode;
     this.uiTick++;
 
@@ -307,8 +332,10 @@ export struct PlayerPage {
     if (this.engine !== undefined) this.engine.seekBy(sec * 1000);
     this.seekTipText = label;
     this.controlsVisibleUi = true;
+    this.session.controlsVisible = true;
     if (this.seekTipTimer !== -1) clearTimeout(this.seekTipTimer);
-    this.seekTipTimer = setTimeout(() => { this.seekTipText = ''; }, 750);
+    this.seekTipTimer = setTimeout(() => { this.seekTipText = ''; this.scheduleHideControls(); }, 750);
+    this.scheduleHideControls();
   }
 
   private cycleRate(): void {
@@ -320,12 +347,14 @@ export struct PlayerPage {
     this.rateUi = rates[nextIdx];
     if (this.engine !== undefined) this.engine.setSpeed(this.rateUi);
     this.session.rateValue = this.rateUi;
+    this.scheduleHideControls();
   }
 
   private toggleMute(): void {
     this.mutedUi = !this.mutedUi;
     this.session.isMuted = this.mutedUi;
     if (this.engine !== undefined) this.engine.setMuted(this.mutedUi);
+    this.scheduleHideControls();
   }
 
   @Builder
@@ -397,6 +426,10 @@ export struct PlayerPage {
             .onAction(() => {
               this.seekDelta(10, '+10s 快进');
             }),
+          TapGesture({ count: 1 })
+            .onAction(() => {
+              this.setControlsVisible(!this.session.controlsVisible);
+            }),
           PanGesture({ direction: PanDirection.Horizontal, distance: 40 })
             .onActionEnd((event?: GestureEvent) => {
               if (event === undefined || !this.session.hasMultipleVideos()) return;
@@ -420,11 +453,6 @@ export struct PlayerPage {
             .onActionCancel(() => { this.dragY = 0; })
         )
       )
-      .onClick(() => {
-        // Single tap never hides controls
-        this.controlsVisibleUi = true;
-        this.session.controlsVisible = true;
-      })
 
       // Top bar overlay (reads uiTick in If scope so session title/phase/subtitle always refresh)
       if (this.uiTick >= 0 && (this.controlsVisibleUi || this.session.phase === PlayerPhase.Error)) {
@@ -441,6 +469,7 @@ export struct PlayerPage {
           .borderWidth(1.5)
           .borderColor('#AAFFFFFF')
           .zIndex(120)
+          .id('xdl_player_back_btn')
           .accessibilityText('返回')
           .onClick(() => { this.session.closeOnce(); })
 
@@ -461,9 +490,11 @@ export struct PlayerPage {
             .backgroundColor('#66000000')
             .height(34)
             .borderRadius(17)
+            .id('xdl_player_orientation_btn')
             .onClick(() => {
               this.session.toggleManualOrientation();
               this.landscapeUi = this.session.landscapeMode;
+              this.setControlsVisible(true);
             })
 
           Button('↓ 下载')
@@ -473,14 +504,18 @@ export struct PlayerPage {
             .backgroundColor('#1D9BF0')
             .height(34)
             .borderRadius(17)
+            .id('xdl_player_download_btn')
             .onClick(() => {
               this.enqueueCurrentVideo();
+              this.scheduleHideControls();
             })
         }
         .width('100%')
         .padding({ top: 44, left: 14, right: 14, bottom: 10 })
         .linearGradient({ angle: 180, colors: [['#99000000', 0.0], ['#99000000', 1.0]] })
         .zIndex(100)
+        .id('xdl_player_top_bar')
+        .onClick(() => { this.scheduleHideControls(); })
       }
 
       // Seek tip badge center
@@ -542,12 +577,12 @@ export struct PlayerPage {
             Row({ space: 16 }) {
               Button('上一个').fontSize(12).backgroundColor('#66000000').fontColor(this.session.index > 0 ? Color.White : '#80FFFFFF')
                 .enabled(this.session.index > 0)
-                .onClick(() => { this.session.previousVideo(); })
+                .onClick(() => { this.session.previousVideo(); this.scheduleHideControls(); })
               Text(`视频 ${this.session.index + 1} / ${this.session.items.length}`)
                 .fontSize(12).fontColor(Color.White).fontWeight(FontWeight.Medium)
               Button('下一个').fontSize(12).backgroundColor('#66000000').fontColor(this.session.index + 1 < this.session.items.length ? Color.White : '#80FFFFFF')
                 .enabled(this.session.index + 1 < this.session.items.length)
-                .onClick(() => { this.session.nextVideo(); })
+                .onClick(() => { this.session.nextVideo(); this.scheduleHideControls(); })
             }
           }
 
@@ -560,7 +595,14 @@ export struct PlayerPage {
               .selectedColor('#1D9BF0')
               .onChange((value: number, mode: SliderChangeMode) => {
                 this.positionUi = value;
-                if (mode === SliderChangeMode.End || mode === SliderChangeMode.Moving) {
+                if (mode === SliderChangeMode.Begin) {
+                  this.isSliderDragging = true;
+                  this.scheduleHideControls();
+                } else if (mode === SliderChangeMode.End) {
+                  this.isSliderDragging = false;
+                  if (this.engine !== undefined) this.engine.seekToMs(value);
+                  this.scheduleHideControls();
+                } else if (mode === SliderChangeMode.Moving) {
                   if (this.engine !== undefined) this.engine.seekToMs(value);
                 }
               })
@@ -571,11 +613,15 @@ export struct PlayerPage {
             Button(this.playingUi ? '暂停' : '播放')
               .fontSize(12).fontColor(Color.White).backgroundColor('#33000000')
               .height(34).borderRadius(17)
+              .id('xdl_player_play_pause_btn')
               .onClick(() => {
                 if (this.engine !== undefined) {
                   this.engine.togglePlay();
                   this.playingUi = !this.playingUi;
-                  if (this.playingUi) this.scheduleHideControls();
+                  if (!this.session.isClosing) {
+                    this.session.phase = this.playingUi ? PlayerPhase.Playing : PlayerPhase.Paused;
+                  }
+                  this.setControlsVisible(true);
                 }
               })
 
@@ -596,7 +642,7 @@ export struct PlayerPage {
           }
           .width('100%')
 
-          Text('CcPlayer + Ijk · 宽>高自动横屏 · 点×或下滑退出')
+          Text('CcPlayer + Ijk · 默认竖屏可手动横屏 · 点画面显隐控制栏')
             .fontSize(10).fontColor('#B5FFFFFF')
             .visibility(this.landscapeUi ? Visibility.None : Visibility.Visible)
         }
@@ -606,6 +652,8 @@ export struct PlayerPage {
         .position({ x: 0, y: '100%' })
         .translate({ x: 0, y: '-100%' })
         .zIndex(100)
+        .id('xdl_player_bottom_bar')
+        .onClick(() => { this.scheduleHideControls(); })
       }
     }
     .width('100%')

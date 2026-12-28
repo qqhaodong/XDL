@@ -81,26 +81,27 @@ export function extractStringTokens(json: string): string[] {
 export function extractNextCursor(body: string): string | undefined {
   try {
     const tokens = extractStringTokens(body);
-    let fallback: string | undefined = undefined;
+    // 1. 优先精确识别 X 标准游标对象："cursorType": "Bottom" 后面的 "value" 才是下一页请求游标
+    //    （不能取 entryId 的 "cursor-bottom-xxx"，那只是 DOM 条目 id，不是翻页请求 token）
     for (let i = 0; i < tokens.length; i++) {
-      const t = tokens[i];
-      if (t.indexOf('cursor-bottom-') >= 0) {
-        // In GraphQL cursors "value" token follows "cursorType": "Bottom" or "cursorType":"Bottom" precedes value;
-        // Any token containing cursor-bottom- is itself a bottom cursor.
-        return t;
-      }
-    }
-    // Fallback: scan string tokens for bottom cursorType followed shortly by cursor value
-    for (let i = 0; i < tokens.length; i++) {
-      if (tokens[i].toLowerCase() === 'bottom') {
-        for (let j = i + 1; j < Math.min(tokens.length, i + 8); j++) {
-          if (tokens[j].length >= 8 && tokens[j].indexOf('cursor-') === 0) {
-            if (fallback === undefined) fallback = tokens[j];
+      if (tokens[i] === 'cursorType' && i + 1 < tokens.length && tokens[i + 1].toLowerCase() === 'bottom') {
+        const limit = Math.min(tokens.length - 1, i + 14);
+        for (let j = i + 2; j < limit; j++) {
+          if (tokens[j] === 'value') {
+            const v = tokens[j + 1];
+            if (v.length > 0) return v;
           }
         }
       }
     }
-    return fallback;
+    // 2. 兼容非标准旧格式：跳过 entryId 字段的值，找内容里真正的 cursor-bottom- 值
+    for (let i = 0; i < tokens.length; i++) {
+      if (tokens[i].indexOf('cursor-bottom-') === 0) {
+        const prev = i > 0 ? tokens[i - 1] : '';
+        if (prev !== 'entryId') return tokens[i];
+      }
+    }
+    return undefined;
   } catch (e) {
     return undefined;
   }
@@ -149,6 +150,20 @@ export interface LookupPayload {
 export interface ReadChunkPayload {
   bodyChunk: string;
   seq: number;
+}
+
+interface StoredPage {
+  body: string;
+  nextCursor: string;
+  fetchedAt: number;
+  keyHash: string;
+}
+
+export interface MergedFirstPage {
+  body: string;
+  nextCursor: string;
+  fetchedAt: number;
+  byteSize: number;
 }
 
 interface InflightRecord {
@@ -359,15 +374,19 @@ export class SnapshotStore {
     const byteSize = numVal(m, 'byte_size', 0);
     const fetchedAt = numVal(m, 'fetched_at', 0);
     const nextCursor = strVal(m, 'next_cursor');
+    return this.buildLookupPayload(body, fetchedAt, nextCursor, byteSize);
+  }
 
+  buildLookupPayload(body: string, fetchedAt: number, nextCursor: string, byteSize: number): LookupPayload {
     if (utf8Encode(body).length <= AppConstants.bridgeInlineMaxBytes) {
       const res: LookupPayload = { hit: true, body: body, totalBytes: byteSize, fetchedAt: fetchedAt };
       if (nextCursor.length > 0) res.nextCursor = nextCursor;
       return res;
     }
 
+    const nowMs = Date.now();
     const parts = safeStringChunks(body, AppConstants.readChunkChars);
-    const handleId = `rd_${sha256Hex(`${Date.now()}_${Math.random()}`).substring(0, 24)}`;
+    const handleId = `rd_${sha256Hex(`${nowMs}_${Math.random()}`).substring(0, 24)}`;
     this.handles.forEach((v: ReadHandleRecord, k: string) => {
       if (nowMs - v.createdAt > AppConstants.transferHandleTtlSec * 1000) this.handles.delete(k);
     });
@@ -387,6 +406,172 @@ export class SnapshotStore {
     };
     if (nextCursor.length > 0) res.nextCursor = nextCursor;
     return res;
+  }
+
+  // === Multi-page merged first page for anchor replay ===
+
+  private readStoredPage(contextKey: string, operationName: string, bizParamsCanonical: string, cursor: string): StoredPage | undefined {
+    try {
+      const owner = this.currentOwner();
+      if (owner.length === 0 || !RdbDatabase.shared().isReady()) return undefined;
+      const kh = SnapshotStore.keyHash(contextKey, operationName, bizParamsCanonical, cursor);
+      let rows = RdbDatabase.shared().queryDetailed('SELECT * FROM snapshot_index WHERE key_hash=?', [kh]);
+      if (rows.length === 0 && cursor.length > 0) {
+        rows = RdbDatabase.shared().queryDetailed(
+          'SELECT * FROM snapshot_index WHERE context_key=? AND operation_name=? AND cursor=? AND owner_user_id=? ORDER BY last_accessed_at DESC LIMIT 1',
+          [contextKey, operationName, cursor, owner]
+        );
+      }
+      if (rows.length === 0) return undefined;
+      const m = rows[0];
+      if (strVal(m, 'owner_user_id') !== owner || numVal(m, 'schema_version', 0) !== AppConstants.snapshotSchemaVersion) return undefined;
+      const body = this.readFileUtf8(`${this.ownerDir(owner)}/${strVal(m, 'file_name')}`);
+      if (body === undefined) return undefined;
+      const nowMs = Date.now();
+      RdbDatabase.shared().execute('UPDATE snapshot_index SET last_accessed_at=?, protected_until=? WHERE key_hash=?', [nowMs, nowMs + AppConstants.protectedChainTtlSec * 1000, strVal(m, 'key_hash')]).catch(() => {});
+      return { body: body, nextCursor: strVal(m, 'next_cursor'), fetchedAt: numVal(m, 'fetched_at', 0), keyHash: strVal(m, 'key_hash') };
+    } catch (e) {
+      return undefined;
+    }
+  }
+
+  private bodyContainsAnchor(body: string, anchorId: string): boolean {
+    if (anchorId.length === 0) return false;
+    return body.indexOf(`tweet-${anchorId}`) >= 0 ||
+      body.indexOf(`"rest_id":"${anchorId}"`) >= 0 ||
+      body.indexOf(`"rest_id" : "${anchorId}"`) >= 0;
+  }
+
+  private findTimelineInstruction(node: Object, budget: number[]): Record<string, Object> | undefined {
+    if (budget[0] <= 0 || node === null || node === undefined || typeof node !== 'object') return undefined;
+    budget[0]--;
+    if (Array.isArray(node)) {
+      const arr: Object[] = node as Object[];
+      for (let i = 0; i < arr.length; i++) {
+        const found = this.findTimelineInstruction(arr[i], budget);
+        if (found !== undefined) return found;
+      }
+      return undefined;
+    }
+    const dict: Record<string, Object> = node as Record<string, Object>;
+    const instrs: Object = dict['instructions'];
+    if (instrs !== undefined && instrs !== null && Array.isArray(instrs)) {
+      const list: Object[] = instrs as Object[];
+      let firstWithEntries: Record<string, Object> | undefined = undefined;
+      for (let i = 0; i < list.length; i++) {
+        const item: Object = list[i];
+        if (item === null || item === undefined || typeof item !== 'object') continue;
+        const io: Record<string, Object> = item as Record<string, Object>;
+        const entries: Object = io['entries'];
+        if (entries !== undefined && entries !== null && Array.isArray(entries)) {
+          const t: string = typeof io['type'] === 'string' ? String(io['type']) : '';
+          if (t.length === 0 || t === 'TimelineAddEntries') return io;
+          if (firstWithEntries === undefined) firstWithEntries = io;
+        }
+      }
+      if (firstWithEntries !== undefined) return firstWithEntries;
+    }
+    const keys: string[] = Object.keys(dict);
+    for (let i = 0; i < keys.length; i++) {
+      const v: Object = dict[keys[i]];
+      if (v !== null && v !== undefined && typeof v === 'object') {
+        const found = this.findTimelineInstruction(v, budget);
+        if (found !== undefined) return found;
+      }
+    }
+    return undefined;
+  }
+
+  private isCursorEntry(eo: Record<string, Object>, eid: string): boolean {
+    if (eid.indexOf('cursor-bottom-') === 0 || eid.indexOf('cursor-top-') === 0) return true;
+    const content: Object = eo['content'];
+    if (content !== null && content !== undefined && typeof content === 'object') {
+      const co: Record<string, Object> = content as Record<string, Object>;
+      const tn: string = typeof co['__typename'] === 'string' ? String(co['__typename']) : '';
+      if (tn.indexOf('Cursor') >= 0) return true;
+    }
+    return false;
+  }
+
+  /**
+   * 将本地游标链后续页合并进回放首页，使锚点推文立即存在于 DOM 中。
+   * 结构异常时安全降级返回未修改的第 1 页。
+   */
+  buildMergedReplayFirstPage(contextKey: string, operationName: string, bizParamsCanonical: string, anchorTweetId: string, maxPages: number = 8): MergedFirstPage | undefined {
+    if (anchorTweetId.length === 0) return undefined;
+    const first = this.readStoredPage(contextKey, operationName, bizParamsCanonical, '');
+    if (first === undefined) return undefined;
+    const fallback: MergedFirstPage = {
+      body: first.body, nextCursor: first.nextCursor, fetchedAt: first.fetchedAt, byteSize: utf8Encode(first.body).length
+    };
+    if (this.bodyContainsAnchor(first.body, anchorTweetId)) return fallback;
+
+    const chain: StoredPage[] = [first];
+    const seenKeys = new Map<string, boolean>();
+    seenKeys.set(first.keyHash, true);
+    let curCursor = first.nextCursor;
+    let found = false;
+    const limitPages = Math.max(1, maxPages);
+    while (!found && curCursor.length > 0 && chain.length < limitPages) {
+      const page = this.readStoredPage(contextKey, operationName, bizParamsCanonical, curCursor);
+      if (page === undefined || seenKeys.has(page.keyHash)) break;
+      seenKeys.set(page.keyHash, true);
+      chain.push(page);
+      curCursor = page.nextCursor;
+      found = this.bodyContainsAnchor(page.body, anchorTweetId);
+    }
+    if (chain.length <= 1) return fallback;
+
+    const roots: Record<string, Object>[] = [];
+    const instrs: Record<string, Object>[] = [];
+    try {
+      for (let i = 0; i < chain.length; i++) {
+        const root: Record<string, Object> = JSON.parse(chain[i].body) as Record<string, Object>;
+        if (root === null || root === undefined || typeof root !== 'object') return fallback;
+        const instr: Record<string, Object> | undefined = this.findTimelineInstruction(root, [30000]);
+        if (instr === undefined) return fallback;
+        roots.push(root);
+        instrs.push(instr);
+      }
+
+      const merged: Object[] = [];
+      const seenIds = new Map<string, boolean>();
+      let lastBottomCursor: Object | undefined = undefined;
+      for (let p = 0; p < instrs.length; p++) {
+        const entries: Object[] = instrs[p]['entries'] as Object[];
+        for (let j = 0; j < entries.length; j++) {
+          const entry: Object = entries[j];
+          if (entry === null || entry === undefined || typeof entry !== 'object') continue;
+          const eo: Record<string, Object> = entry as Record<string, Object>;
+          const eid: string = typeof eo['entryId'] === 'string' ? String(eo['entryId']) : '';
+          if (this.isCursorEntry(eo, eid)) {
+            if (eid.indexOf('bottom') >= 0) lastBottomCursor = entry;
+            continue;
+          }
+          if (eid.length > 0) {
+            if (seenIds.has(eid)) continue;
+            seenIds.set(eid, true);
+          }
+          merged.push(entry);
+        }
+      }
+      if (lastBottomCursor !== undefined) merged.push(lastBottomCursor);
+      instrs[0]['entries'] = merged;
+
+      const outStr = JSON.stringify(roots[0]);
+      const byteSize = utf8Encode(outStr).length;
+      if (outStr.length === 0 || byteSize > AppConstants.maxRecordBodyBytes) return fallback;
+
+      const protectUntil = Date.now() + AppConstants.protectedChainTtlSec * 1000;
+      for (let i = 0; i < chain.length; i++) {
+        RdbDatabase.shared().execute('UPDATE snapshot_index SET protected_until=? WHERE key_hash=?', [protectUntil, chain[i].keyHash]).catch(() => {});
+      }
+      DiagnosticsKit.shared().log('snapshot', `多页合成首屏完成 合并${chain.length}页 entries=${merged.length} 命中锚点=${found} 字节=${byteSize}`);
+      return { body: outStr, nextCursor: chain[chain.length - 1].nextCursor, fetchedAt: first.fetchedAt, byteSize: byteSize };
+    } catch (e) {
+      DiagnosticsKit.shared().log('snapshot', '多页合成首屏异常，降级返回首页原始快照');
+      return fallback;
+    }
   }
 
   readChunk(transferId: string, seq: number): ReadChunkPayload | undefined {

@@ -189,6 +189,7 @@ export class XdlBridgeProxy {
   private downloadTapTimes: number[] = [];
   private lastMediaTapMs: Map<string, number> = new Map<string, number>();
   private snapshotLogBudget: number = 40;
+  replayFirstPageHandler: ((operationName: string, bizParams: string) => LookupPayload | undefined) | undefined = undefined;
 
   constructor(sourceKind: string, controller: webview.WebviewController) {
     this.sourceKind = sourceKind;
@@ -379,6 +380,18 @@ export class XdlBridgeProxy {
           return jsonOk<ReceivedData>({ received: true });
 
         case 'snapshot.lookup': {
+          if ((p.cursor ?? '').length === 0 && this.replayFirstPageHandler !== undefined) {
+            try {
+              const merged = this.replayFirstPageHandler(p.operationName ?? '', p.bizParamsCanonical ?? '{}');
+              if (merged !== undefined) {
+                if (this.snapshotLogBudget > 0) {
+                  this.snapshotLogBudget--;
+                  DiagnosticsKit.shared().log('bridge', `snapshot.lookup 命中多页合成首屏 op=${p.operationName ?? ''} bytes=${merged.totalBytes ?? 0}`);
+                }
+                return jsonOk(merged);
+              }
+            } catch (e) {}
+          }
           const res: LookupPayload = SnapshotStore.shared().lookup(
             p.contextKey ?? 'home:foryou',
             p.operationName ?? '',

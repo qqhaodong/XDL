@@ -92,12 +92,8 @@ export class PlayerSessionModel {
       if (items[i].videoIndex === initialVideoIndex) { idx = i; break; }
     }
     this.index = idx;
-    if (items.length > 0) {
-      const cur = items[idx];
-      const decision = PlayerOrientationPolicy.decide(undefined, cur.width, cur.height);
-      this.landscapeMode = cur.width > 0 && cur.height > 0 ? decision.landscapeMode : false;
-      this.reasonText = cur.width > 0 && cur.height > 0 ? decision.reasonText : '正在准备播放';
-    }
+    this.landscapeMode = false;
+    this.reasonText = '默认竖屏 · 可手动切换横屏';
   }
 
   currentItem(): PlayerItem | undefined {
@@ -131,9 +127,10 @@ export class PlayerSessionModel {
   }
 
   setLandscapeMode(landscape: boolean, reason: string): void {
+    const changed = this.landscapeMode !== landscape;
     this.landscapeMode = landscape;
     this.reasonText = reason;
-    if (this.onApplyLandscapeOrientation !== undefined) this.onApplyLandscapeOrientation(landscape);
+    if (changed && this.onApplyLandscapeOrientation !== undefined) this.onApplyLandscapeOrientation(landscape);
     this.notifyState();
   }
 
@@ -147,8 +144,8 @@ export class PlayerSessionModel {
     if (newIndex < 0 || newIndex >= this.items.length || newIndex === this.index) return;
     if (this.onRequestReleaseEngine !== undefined) this.onRequestReleaseEngine(); // Stop old stream without closing player
     this.index = newIndex;
-    this.manualOrientation = undefined; // O6 red line: switching video clears manual orientation override
-    this.firstFrameCorrected = false;
+    // 保留用户手动选择的方向跨视频生效；未手动选择则始终竖屏（不再按视频比例重判方向）
+    this.firstFrameCorrected = true;
     this.positionMs = 0;
     this.lastPlayPositionMs = 0;
     this.phase = PlayerPhase.Loading;
@@ -167,18 +164,10 @@ export class PlayerSessionModel {
   onDecoderReportedSize(w: number, h: number): void {
     if (w <= 0 || h <= 0 || this.index < 0 || this.index >= this.items.length) return;
     const cur = this.items[this.index];
-    const oldW = cur.width;
-    const oldH = cur.height;
     cur.width = w;
     cur.height = h;
-    // First-frame shape correction ONCE (only when manual override is not set)
-    if (this.manualOrientation === undefined &&
-        PlayerOrientationPolicy.shouldCorrectOnFirstFrame(this.firstFrameCorrected, oldW, oldH, w, h)) {
-      this.firstFrameCorrected = true;
-      this.applyAutoOrientation();
-    } else if (!this.firstFrameCorrected) {
-      this.firstFrameCorrected = true;
-    }
+    // 解码器上报尺寸只更新宽高展示，不再触发自动横竖屏
+    this.firstFrameCorrected = true;
     this.notifyState();
   }
 

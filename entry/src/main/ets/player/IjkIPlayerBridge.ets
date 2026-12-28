@@ -6,6 +6,15 @@ import {
 } from '@ohos/ijkplayer';
 import { AppConstants } from '../core/AppConstants';
 import { DiagnosticsKit } from '../diagnostics/DiagnosticsKit';
+import { deviceInfo } from '@kit.BasicServicesKit';
+
+function isEmulatorDevice(): boolean {
+  try {
+    return deviceInfo.productModel.toLowerCase().indexOf('emulator') >= 0;
+  } catch (e) {
+    return false;
+  }
+}
 
 /**
  * Adapter implementing ALL 38 methods of CcPlayer's IPlayer interface (structural typing verified by compiler)
@@ -283,7 +292,8 @@ export class IjkIPlayerBridge {
     }
     this.core.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, 'enable-accurate-seek', '1');
     this.core.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, 'soundtouch', '1');
-    this.core.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, 'mediacodec', '1');
+    // 真机使用硬解保证功耗与性能；鸿蒙模拟器无 video/avc 硬解能力（GetCapability 失败会卡死原生解码线程），模拟器走软解
+    this.core.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, 'mediacodec', isEmulatorDevice() ? '0' : '1');
     this.core.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, 'mediacodec-auto-rotate', '1');
     this.core.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, 'start-on-prepared', '0');
 
@@ -343,7 +353,7 @@ export class HybridPlayerEngine {
     this.bridge = new IjkIPlayerBridge(this.core, surfaceId);
     this.cc = new CcPlayer(context);
     this.cc.setPlayer(this.bridge);
-    this.core.setDebug(false);
+    this.core.setDebug(isEmulatorDevice());
   }
 
   bindSurface(context: object): void {

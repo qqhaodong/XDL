@@ -3,9 +3,21 @@ import { AppConstants } from '../core/AppConstants';
 import { TweetUrlNormalizer } from '../core/TweetUrlNormalizer';
 import { ScriptLoader } from './ScriptLoader';
 import { XdlBridgeProxy } from './BridgeGateway';
+import { SnapshotStore, LookupPayload } from '../snapshot/SnapshotStore';
 import { SessionManager } from '../session/SessionManager';
 import { SessionStateStore, WebSessionStateRow } from '../persistence/DownloadDao';
+import { RdbDatabase } from '../persistence/RdbDatabase';
 import { DiagnosticsKit } from '../diagnostics/DiagnosticsKit';
+
+export function isTimelineContextKey(ck: string): boolean {
+  return ck.indexOf('home:') === 0 || ck.indexOf('explore') === 0 || ck.indexOf('search:') === 0;
+}
+
+export function isLoginLikeUrl(url: string): boolean {
+  const low = url.toLowerCase();
+  return low.indexOf('/i/flow/') >= 0 || low.indexOf('/i/jf/') >= 0 || low.indexOf('/login') >= 0 ||
+    low.indexOf('mode=login') >= 0 || low.indexOf('/logout') >= 0 || low.indexOf('about:blank') >= 0;
+}
 
 export type WebNavListener = (slotKey: string, url: string, kind: string) => void;
 export type ExternalUrlHandler = (url: string) => void;
@@ -31,6 +43,10 @@ export class WebSlot {
   isReplayMode: boolean = false;
   replayContextKey: string = '';
   replayAnchorRestored: boolean = false;
+  mergedReplayFirstBody: string = '';
+  mergedReplayNextCursor: string = '';
+  mergedReplayFetchedAt: number = 0;
+  mergedReplayByteSize: number = 0;
   pendingColdReplaySpa: boolean = false;
   coldReplaySpaTarget: string = '';
   coldReplaySpaTimerIds: number[] = [];
@@ -82,7 +98,39 @@ export class WebSlot {
     this.kind = kind;
     this.controller = new webview.WebviewController();
     this.proxy = new XdlBridgeProxy(kind, this.controller);
+    this.proxy.replayFirstPageHandler = (op: string, biz: string) => {
+      return this.lookupMergedReplayFirstPage(op, biz);
+    };
     this.originTab = kind === 'search' ? 'search' : (kind === 'home' ? 'home' : kind);
+  }
+
+  clearMergedReplayCache(): void {
+    this.mergedReplayFirstBody = '';
+    this.mergedReplayNextCursor = '';
+    this.mergedReplayFetchedAt = 0;
+    this.mergedReplayByteSize = 0;
+  }
+
+  private lookupMergedReplayFirstPage(op: string, biz: string): LookupPayload | undefined {
+    if (!this.isReplayMode || this.isManualRefreshing || this.anchorTweetId.length === 0) {
+      this.clearMergedReplayCache();
+      return undefined;
+    }
+    let ck = this.contextKey;
+    if (!isTimelineContextKey(ck)) ck = this.replayContextKey;
+    if (ck.length === 0) return undefined;
+
+    if (this.mergedReplayFirstBody.length === 0) {
+      const built = SnapshotStore.shared().buildMergedReplayFirstPage(ck, op, biz, this.anchorTweetId);
+      if (built === undefined) return undefined;
+      this.mergedReplayFirstBody = built.body;
+      this.mergedReplayNextCursor = built.nextCursor;
+      this.mergedReplayFetchedAt = built.fetchedAt;
+      this.mergedReplayByteSize = built.byteSize;
+    }
+    return SnapshotStore.shared().buildLookupPayload(
+      this.mergedReplayFirstBody, this.mergedReplayFetchedAt, this.mergedReplayNextCursor, this.mergedReplayByteSize
+    );
   }
 
   markLoadedByComponent(): void {
@@ -91,6 +139,7 @@ export class WebSlot {
 
   navigateTo(url: string): void {
     if (this.pendingColdReplaySpa) this.cancelColdReplaySpa();
+    this.clearMergedReplayCache();
     this.initialLoaded = true;
     this.currentUrl = url;
     this.isLoading = true;
@@ -110,14 +159,37 @@ export class WebSlot {
   persistSessionState(ownerUserId: string): void {
     if (this.pendingColdReplaySpa) return; // Never persist transient bootstrap route as home lastUrl
     if (this.kind !== 'home' && this.kind !== 'search') return;
+    // 读取数据库已有行，防止登录页 URL、详情页 contextKey、空锚点或锁滚动 0 值覆盖上次有效浏览位置
+    let old: WebSessionStateRow | undefined = undefined;
+    try {
+      if (RdbDatabase.shared().isReady()) old = SessionStateStore.loadState(this.kind);
+    } catch (e) {}
+
+    let lastUrl = this.currentUrl;
+    if (isLoginLikeUrl(lastUrl) && old !== undefined && old.lastUrl.length > 0 && !isLoginLikeUrl(old.lastUrl)) {
+      lastUrl = old.lastUrl;
+    }
+    let ctx = this.contextKey;
+    if (!isTimelineContextKey(ctx) && old !== undefined && isTimelineContextKey(old.snapshotContextKey)) {
+      ctx = old.snapshotContextKey;
+    }
+    let aid = this.anchorTweetId;
+    let aoff = this.anchorOffsetY;
+    let st = this.scrollTop;
+    if (aid.length === 0 && old !== undefined && old.anchorTweetId.length > 0) {
+      aid = old.anchorTweetId;
+      aoff = old.anchorOffsetY;
+      if (st <= 0) st = old.scrollTop;
+    }
+
     const row: WebSessionStateRow = {
       tabId: this.kind,
-      lastUrl: this.currentUrl,
+      lastUrl: lastUrl,
       lastNonRootBackUrl: '',
-      anchorTweetId: this.anchorTweetId,
-      anchorOffsetY: this.anchorOffsetY,
-      scrollTop: this.scrollTop,
-      snapshotContextKey: this.contextKey,
+      anchorTweetId: aid,
+      anchorOffsetY: aoff,
+      scrollTop: st,
+      snapshotContextKey: ctx,
       contextChainJson: '',
       ownerUserId: ownerUserId,
       updatedAt: Date.now()

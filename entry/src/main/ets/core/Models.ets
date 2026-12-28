@@ -368,6 +368,8 @@ export interface BridgeParams {
   anchorTweetId?: string;
   anchorOffsetY?: number;
   scrollTop?: number;
+  scrollLocked?: boolean;
+  reusedLastGood?: boolean;
   renderedCount?: number;
   meta?: SnapshotMeta;
   transferId?: string;

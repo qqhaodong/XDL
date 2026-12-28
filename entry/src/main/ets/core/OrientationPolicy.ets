@@ -31,15 +31,11 @@ export class PlayerOrientationPolicy {
     if (manual !== undefined) {
       return new OrientationDecision(manual === PlayOrientation.Landscape, '已手动切换方向');
     }
-    const s = PlayerOrientationPolicy.shape(width, height);
-    if (s === VideoShape.Landscape) return new OrientationDecision(true, '宽>高 自动横屏');
-    if (s === VideoShape.Portrait) return new OrientationDecision(false, '高>宽 自动竖屏');
-    return new OrientationDecision(false, '宽=高 方形默认竖屏');
+    // 横屏完全由用户决定：不再按视频宽高比自动横屏
+    return new OrientationDecision(false, '默认竖屏 · 可手动切换横屏');
   }
 
   static shouldCorrectOnFirstFrame(firstFrameCorrected: boolean, oldW: number, oldH: number, newW: number, newH: number): boolean {
-    if (newW <= 0 || newH <= 0) return false;
-    if (firstFrameCorrected) return false;
-    return PlayerOrientationPolicy.shape(oldW, oldH) !== PlayerOrientationPolicy.shape(newW, newH);
+    return false;
   }
 }

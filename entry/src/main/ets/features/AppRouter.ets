@@ -18,7 +18,7 @@ import { DownloadScheduler, isOnWiFiNow } from '../download/DownloadScheduler';
 import { StorageExporter } from '../download/StorageExporter';
 import { DiagnosticsKit } from '../diagnostics/DiagnosticsKit';
 import { BridgeBus, BridgeDelegate } from '../web/BridgeGateway';
-import { WebRegistry, WebSlot } from '../web/WebHost';
+import { WebRegistry, WebSlot, isTimelineContextKey } from '../web/WebHost';
 import { ScriptLoader } from '../web/ScriptLoader';
 import { PlayerItem, PlayerSessionModel } from '../player/PlayerSessionModel';
 
@@ -77,6 +77,8 @@ interface AnchorCaptureShape {
   anchorTweetId?: string;
   anchorOffsetY?: number;
   scrollTop?: number;
+  scrollLocked?: boolean;
+  reusedLastGood?: boolean;
 }
 
 export class AppRouter implements BridgeDelegate {
@@ -114,6 +116,7 @@ export class AppRouter implements BridgeDelegate {
   private downloadHudTimer: number = -1;
   private refreshTimeoutTimer: number = -1;
   private lastAnchorPersistMs: number = 0;
+  private lastBackgroundCaptureMs: number = 0;
 
   subscribe(l: () => void): () => void {
     this.listeners.push(l);
@@ -224,6 +227,7 @@ export class AppRouter implements BridgeDelegate {
     slot.replayContextKey = cleanCtx;
     slot.isReplayMode = true;
     slot.replayAnchorRestored = false;
+    slot.clearMergedReplayCache();
     slot.anchorTweetId = saved.anchorTweetId;
     slot.anchorOffsetY = saved.anchorOffsetY;
     slot.scrollTop = saved.scrollTop;
@@ -566,6 +570,7 @@ export class AppRouter implements BridgeDelegate {
     if (slot.isManualRefreshing) return;
     slot.isManualRefreshing = true;
     slot.isReplayMode = false;
+    slot.clearMergedReplayCache();
     const wasColdSpa = slot.pendingColdReplaySpa;
     slot.cancelColdReplaySpa();
     SnapshotStore.shared().clearProtectedLocks();
@@ -1284,9 +1289,18 @@ export class AppRouter implements BridgeDelegate {
   handleAnchorReport(p: BridgeParams, sourceKind: string): void {
     const slot = WebRegistry.shared().slots.get(sourceKind);
     if (slot === undefined) return;
-    if (p.anchorTweetId !== undefined) slot.anchorTweetId = p.anchorTweetId;
-    if (p.anchorOffsetY !== undefined) slot.anchorOffsetY = p.anchorOffsetY;
-    if (p.scrollTop !== undefined) slot.scrollTop = p.scrollTop;
+    // 只接收时间线（首页/探索/搜索）的位置上报，忽略详情页、通知页等污染来源
+    if (!isTimelineContextKey(p.contextKey ?? '')) return;
+
+    // 弹窗锁滚动且未复用缓存时出现的 scrollTop=0 不能覆盖已有的非零位置
+    const lockedZero = p.scrollLocked === true && p.reusedLastGood !== true && (p.scrollTop ?? 0) <= 0;
+    if (p.anchorTweetId !== undefined && p.anchorTweetId.length > 0) {
+      slot.anchorTweetId = p.anchorTweetId;
+      if (p.anchorOffsetY !== undefined) slot.anchorOffsetY = p.anchorOffsetY;
+    }
+    if (!lockedZero && p.scrollTop !== undefined) {
+      slot.scrollTop = p.scrollTop;
+    }
     const now = Date.now();
     if (now - this.lastAnchorPersistMs >= AppConstants.anchorRecordThrottleMs) {
       this.lastAnchorPersistMs = now;
@@ -1330,15 +1344,28 @@ export class AppRouter implements BridgeDelegate {
 
   onAppBackground(): void {
     const slots = WebRegistry.shared().businessSlots();
+    const now = Date.now();
+    // 1. 先同步落库已有内存位置，防止系统几毫秒内冻结进程导致异步 JS 结果丢失
+    for (let i = 0; i < slots.length; i++) {
+      try { slots[i].persistSessionState(SessionManager.shared().currentUserId); } catch (e) {}
+    }
+    // 2. 1.5s 去重执行异步 JS 抓最新锚点；锁滚动/空锚点不覆盖已有非零位置
+    if (now - this.lastBackgroundCaptureMs < 1500) return;
+    this.lastBackgroundCaptureMs = now;
     for (let i = 0; i < slots.length; i++) {
       const s = slots[i];
       try {
         s.controller.runJavaScript('JSON.stringify(' + ScriptLoader.captureAnchorJS + ')').then((res: string) => {
           const info = parseAnchorJson(res);
           if (info !== undefined) {
-            if (info.anchorTweetId !== undefined) s.anchorTweetId = info.anchorTweetId;
-            if (info.anchorOffsetY !== undefined) s.anchorOffsetY = info.anchorOffsetY;
-            if (info.scrollTop !== undefined) s.scrollTop = info.scrollTop;
+            const lockedZero = info.scrollLocked === true && info.reusedLastGood !== true && (info.scrollTop ?? 0) <= 0;
+            if (info.anchorTweetId !== undefined && info.anchorTweetId.length > 0) {
+              s.anchorTweetId = info.anchorTweetId;
+              if (info.anchorOffsetY !== undefined) s.anchorOffsetY = info.anchorOffsetY;
+            }
+            if (!lockedZero && info.scrollTop !== undefined && (info.scrollTop > 0 || s.scrollTop === 0)) {
+              s.scrollTop = info.scrollTop;
+            }
           }
           s.persistSessionState(SessionManager.shared().currentUserId);
         }).catch(() => {

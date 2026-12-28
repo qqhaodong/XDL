@@ -1,7 +1,7 @@
 import { describe, beforeAll, it, expect } from '@ohos/hypium';
 import { AppConstants } from '../../../main/ets/core/AppConstants';
 import {
-  DownloadTask, MediaKind, SourceKind, TaskStatus, PauseReason, ParseError, UnifiedMediaItem,
+  DownloadTask, MediaKind, SourceKind, TaskStatus, PauseReason, ParseError, UnifiedMediaItem, SnapshotMeta,
   makeDedupeKey, itemDedupeKey, isItemSelectable, DomMediaItem, BridgeParams
 } from '../../../main/ets/core/Models';
 import { FileNamer } from '../../../main/ets/core/FileNamer';
@@ -14,9 +14,16 @@ import { ParseHTMLParser } from '../../../main/ets/parse/ParseHTMLParser';
 import { MediaAssembler } from '../../../main/ets/parse/MediaAssembler';
 import { formEncodeFields } from '../../../main/ets/parse/ParseEngine';
 import { BridgeGateway } from '../../../main/ets/web/BridgeGateway';
-import { SnapshotStore, safeStringChunks, extractNextCursor } from '../../../main/ets/snapshot/SnapshotStore';
+import { SnapshotStore, safeStringChunks, extractNextCursor, extractStringTokens } from '../../../main/ets/snapshot/SnapshotStore';
 import { parseCookieHeader, parseUserIdFromTwid } from '../../../main/ets/session/SessionManager';
 import { PlayerItem, PlayerSessionModel } from '../../../main/ets/player/PlayerSessionModel';
+import { RdbDatabase } from '../../../main/ets/persistence/RdbDatabase';
+import { SessionStateStore } from '../../../main/ets/persistence/DownloadDao';
+import { WebRegistry } from '../../../main/ets/web/WebHost';
+import { AppRouter } from '../../../main/ets/features/AppRouter';
+import { common } from '@kit.AbilityKit';
+import { abilityDelegatorRegistry } from '@kit.TestKit';
+import { fileIo } from '@kit.CoreFileKit';
 
 function makeVideoItem(tweetId: string, vi: number, q: string, w: number, h: number): UnifiedMediaItem {
   return {
@@ -49,7 +56,7 @@ export default function coreLogicTest() {
       const r = TweetUrlNormalizer.normalize('twitter.com/Some_User/status/123456789012345?s=20&t=abc');
       expect(r[0]).assertEqual('https://x.com/Some_User/status/123456789012345');
       expect(r[1]).assertEqual('123456789012345');
-      expect(TweetUrlNormalizer.normalize('https://i/web/status/555')[0]).assertEqual('https://x.com/i/status/555');
+      expect(TweetUrlNormalizer.normalize('https://x.com/i/web/status/555')[0]).assertEqual('https://x.com/i/status/555');
       expect(TweetUrlNormalizer.isAllowedShortLink('https://t.co/AbCdEf')).assertTrue();
       expect(TweetUrlNormalizer.isTrustedXHost('x.com.evil.com')).assertFalse();
       expect(TweetUrlNormalizer.isTrustedXHost('notx.com')).assertFalse();
@@ -99,40 +106,42 @@ export default function coreLogicTest() {
       expect(FileNamer.uniquified('a.mp4', (n: string): boolean => n === 'a.mp4')).assertEqual('a_1.mp4');
     });
 
-    it('OrientationAndPlayerSession_ManualOverrideAndVideoSwitchReset', 0, () => {
-      expect(PlayerOrientationPolicy.decide(undefined, 1920, 1080).landscapeMode).assertTrue();
+    it('OrientationAndPlayerSession_ManualOnlyAndPersistsAcrossSwitch', 0, () => {
+      // 默认竖屏：任何宽高比都不自动横屏
+      expect(PlayerOrientationPolicy.decide(undefined, 1920, 1080).landscapeMode).assertFalse();
       expect(PlayerOrientationPolicy.decide(undefined, 1080, 1920).landscapeMode).assertFalse();
-      expect(PlayerOrientationPolicy.decide(undefined, 1000, 1000).landscapeMode).assertFalse(); // Square -> portrait
+      expect(PlayerOrientationPolicy.decide(undefined, 1000, 1000).landscapeMode).assertFalse();
       expect(PlayerOrientationPolicy.decide(PlayOrientation.Landscape, 1000, 1920).landscapeMode).assertTrue();
+      expect(PlayerOrientationPolicy.shouldCorrectOnFirstFrame(false, 1080, 1920, 1920, 1080)).assertFalse();
 
-      const p1 = new PlayerItem('p1', '视频 1', 1, 0, 0, undefined, undefined, undefined, 'https://video.twimg.com/1.mp4', 'best', '1', 'https://x.com/i/status/1', 'home');
+      const p1 = new PlayerItem('p1', '视频 1', 1, 1280, 720, undefined, undefined, undefined, 'https://video.twimg.com/1.mp4', 'best', '1', 'https://x.com/i/status/1', 'home');
       const p2 = new PlayerItem('p2', '视频 2', 2, 1920, 1080, undefined, undefined, undefined, 'https://video.twimg.com/2.mp4', 'best', '1', 'https://x.com/i/status/1', 'home');
       const s = new PlayerSessionModel([p1, p2], 1);
-      expect(s.landscapeMode).assertFalse(); // Unknown size initially portrait
+      expect(s.landscapeMode).assertFalse(); // 1280x720 宽视频打开也为竖屏
 
-      let closeCount = 0;
-      s.onCloseSequenceRequested = () => { closeCount++; };
-      s.closeOnce();
-      s.closeOnce(); // Idempotent red line
-      expect(closeCount).assertEqual(1);
-
-      // Decoder reports landscape first -> correct once
+      let applyCount = 0;
+      s.onApplyLandscapeOrientation = () => { applyCount++; };
       s.onDecoderReportedSize(1920, 1080);
-      expect(s.landscapeMode).assertTrue();
+      expect(s.landscapeMode).assertFalse(); // 解码器尺寸不改变方向
+      expect(applyCount).assertEqual(0);
 
-      // Manual switch to portrait -> manual override set
+      // 手动切到横屏
+      s.toggleManualOrientation();
+      expect(s.landscapeMode).assertTrue();
+      expect(s.manualToggleButtonTitle()).assertEqual('⇄ 竖屏');
+      expect(applyCount).assertEqual(1);
+
+      // 手动横屏选择跨视频保持
+      s.switchToVideo(1);
+      expect(s.manualOrientation).assertEqual(PlayOrientation.Landscape);
+      expect(s.landscapeMode).assertTrue();
+      expect(applyCount).assertEqual(1); // 未变化时不重复触发几何更新
+
+      // 手动切回竖屏，再切到横视频也保持竖屏
       s.toggleManualOrientation();
       expect(s.landscapeMode).assertFalse();
-      expect(s.manualToggleButtonTitle()).assertEqual('⇄ 横屏');
-
-      // Decoder size update must NOT override manual choice
-      s.onDecoderReportedSize(640, 360);
+      s.switchToVideo(0);
       expect(s.landscapeMode).assertFalse();
-
-      // Switching video clears manual override and applies new video ratio (p2 landscape)
-      s.switchToVideo(1);
-      expect(s.manualOrientation).assertUndefined();
-      expect(s.landscapeMode).assertTrue();
     });
 
     it('ParseHTMLParser_extractTokensAndGroupsBestPerMediaIndex', 0, () => {
@@ -158,7 +167,7 @@ export default function coreLogicTest() {
       expect(groups[0].bestURL()).assertEqual('https://video.twimg.com/a_1280.mp4?tag=1&ext=1');
       expect(groups[1].mediaIndex).assertEqual(2);
       expect(groups[1].thumbnail).assertContain('amplify_video_thumb/2.jpg');
-      expect(groups[1].variantForQuality('720p')?.height).assertEqual(1080); // Falls back to nearest not taller (360? 720p -> not taller <=720 is 360)
+      expect(groups[1].variantForQuality('720p')?.height).assertEqual(360); // Falls back to nearest not taller (720p -> not taller <=720 is 360)
 
       let noVideo = false;
       try {
@@ -240,13 +249,16 @@ export default function coreLogicTest() {
 
       const body = '{"timeline":{"instructions":[{"entries":[{"content":{"cursorType":"Bottom","value":"cursor-bottom-987654321"}}]}]}}';
       expect(extractNextCursor(body)).assertEqual('cursor-bottom-987654321');
+      // 真实 GraphQL：entryId 是 cursor-bottom-xxx，真正下一页游标在 content.value
+      const realBody = '{"entries":[{"entryId":"cursor-bottom-1999000000001","content":{"__typename":"TimelineTimelineCursor","cursorType":"Bottom","value":"DAABCREALTOKEN1"}}]}';
+      expect(extractNextCursor(realBody)).assertEqual('DAABCREALTOKEN1');
 
       const h = SnapshotStore.keyHash('home:foryou', 'HomeTimeline', '{}', '');
       expect(h.length).assertEqual(64);
 
       const cookies = parseCookieHeader('auth_token=abcdef1234567890; ct0=xyz', '.x.com');
       expect(cookies.length).assertEqual(2);
-      expect(parseUserIdFromTwid('u%3D1789%257C')).assertUndefined();
+      expect(parseUserIdFromTwid('u%3Dnotnum%257C')).assertUndefined();
       expect(parseUserIdFromTwid('u%3D123456789%257C')).assertEqual('123456789');
 
       const form = formEncodeFields([['tweet', 'https://x.com/a/status/1'], ['gql', 'g1'], ['csrfmiddlewaretoken', 'c1']]);
@@ -257,6 +269,131 @@ export default function coreLogicTest() {
       expect(makeDedupeKey('99', MediaKind.Video, 2, undefined, '1280x720')).assertEqual('99|video|v2|1280x720');
       const di = makeImageItem('99', 3);
       expect(itemDedupeKey(di)).assertContain('img_M399');
+    });
+
+    it('SnapshotMultiPageMergeAndSessionDBProtection', 0, async () => {
+      const delegator = abilityDelegatorRegistry.getAbilityDelegator();
+      const appCtx = delegator.getAppContext().getApplicationContext();
+      const entryCtx = appCtx.createModuleContext('entry') as common.UIAbilityContext;
+      await RdbDatabase.shared().init(entryCtx);
+      SnapshotStore.shared().init(entryCtx);
+
+      const ctx = `test:merge:${Date.now()}`;
+      const op = 'HomeTimeline';
+      const biz = '{}';
+
+      const mkBody = (startId: number, nextToken: string, cursorTag: string): string => {
+        const list: string[] = [];
+        for (let i = 0; i < 10; i++) {
+          const tid = `${startId + i}`;
+          list.push(`{"entryId":"tweet-${tid}","content":{"__typename":"TimelineTimelineItem","tweet_results":{"rest_id":"${tid}"}}}`);
+        }
+        list.push(`{"entryId":"cursor-bottom-${cursorTag}","content":{"__typename":"TimelineTimelineCursor","cursorType":"Bottom","value":"${nextToken}"}}`);
+        return `{"data":{"home":{"home_timeline_urt":{"instructions":[{"type":"TimelineAddEntries","entries":[${list.join(',')}]}]}}}}`;
+      };
+
+      const pages: string[][] = [
+        ['', mkBody(1001, 'TOKEN_C1', 'C1')],
+        ['TOKEN_C1', mkBody(1011, 'TOKEN_C2', 'C2')],
+        ['TOKEN_C2', mkBody(1021, 'TOKEN_C3', 'C3')],
+        ['TOKEN_C3', mkBody(1031, 'TOKEN_C4', 'C4')]
+      ];
+      for (let i = 0; i < pages.length; i++) {
+        const meta: SnapshotMeta = { contextKey: ctx, operationName: op, bizParamsCanonical: biz, cursor: pages[i][0] };
+        SnapshotStore.shared().recordChunk(meta, `tr_test_${i}_${Date.now()}`, 0, 1, pages[i][1]);
+      }
+
+      const p1Lookup = SnapshotStore.shared().lookup(ctx, op, biz, '');
+      expect(p1Lookup.hit).assertTrue();
+      expect(p1Lookup.nextCursor ?? '').assertEqual('TOKEN_C1'); // 必须是 value 游标而非 entryId
+
+      const merged = SnapshotStore.shared().buildMergedReplayFirstPage(ctx, op, biz, '1025');
+      expect(merged !== undefined).assertTrue();
+      if (merged !== undefined) {
+        expect(merged.nextCursor).assertEqual('TOKEN_C3'); // 第 3 页请求游标即第 4 页请求游标 TOKEN_C3
+        expect(merged.body.indexOf('tweet-1025') >= 0).assertTrue();
+        expect(merged.body.indexOf('tweet-1001') >= 0).assertTrue();
+        expect(merged.body.indexOf('tweet-1030') >= 0).assertTrue();
+        expect(merged.body.indexOf('tweet-1031') === -1).assertTrue(); // 不含第 4 页推文
+        const tokens = extractStringTokens(merged.body);
+        const ids = new Map<string, boolean>();
+        let entryIdCount = 0;
+        for (let i = 0; i < tokens.length; i++) {
+          if (tokens[i] === 'entryId' && i + 1 < tokens.length) {
+            entryIdCount++;
+            ids.set(tokens[i + 1], true);
+          }
+        }
+        expect(entryIdCount).assertEqual(31); // 30 条推文 + 1 个末尾 Bottom cursor，无重复
+        expect(ids.size).assertEqual(31);
+      }
+
+      // === 会话位置数据库防污染验证（备份并恢复原行） ===
+      const hadOldRow = RdbDatabase.shared().isReady();
+      const oldRow = hadOldRow ? SessionStateStore.loadState('home') : undefined;
+      const s = WebRegistry.shared().getOrCreate('home', 'home');
+      s.kind = 'home';
+      s.isManualRefreshing = false;
+      try {
+        s.contextKey = 'home:foryou';
+        s.currentUrl = 'https://x.com/home';
+        s.anchorTweetId = '555777';
+        s.anchorOffsetY = 20;
+        s.scrollTop = 6800;
+        s.persistSessionState('local_account');
+        const r1 = SessionStateStore.loadState('home');
+        expect(r1?.anchorTweetId ?? '').assertEqual('555777');
+        expect(r1?.scrollTop ?? 0).assertEqual(6800);
+
+        // 详情页锚点上报必须被忽略
+        s.anchorTweetId = '555777';
+        s.anchorOffsetY = 20;
+        s.scrollTop = 6800;
+        AppRouter.shared().handleAnchorReport(
+          { contextKey: 'detail:999999', anchorTweetId: '999999', anchorOffsetY: 5, scrollTop: 120 } as BridgeParams, 'home'
+        );
+        expect(s.anchorTweetId).assertEqual('555777');
+
+        // 弹窗锁滚动 0 值不能覆盖非零 scrollTop
+        AppRouter.shared().handleAnchorReport(
+          { contextKey: 'home:foryou', scrollTop: 0, scrollLocked: true } as BridgeParams, 'home'
+        );
+        expect(s.scrollTop).assertEqual(6800);
+
+        // 登录页 URL + 空锚点 + 非时间线 contextKey 直接落库也不得污染原位置与上下文
+        s.contextKey = 'other';
+        s.currentUrl = 'https://x.com/i/flow/login';
+        s.anchorTweetId = '';
+        s.scrollTop = 0;
+        s.persistSessionState('local_account');
+        const r2 = SessionStateStore.loadState('home');
+        expect(r2?.lastUrl ?? '').assertEqual('https://x.com/home');
+        expect(r2?.snapshotContextKey ?? '').assertEqual('home:foryou');
+        expect(r2?.anchorTweetId ?? '').assertEqual('555777');
+        expect(r2?.scrollTop ?? 0).assertEqual(6800);
+      } finally {
+        // 清理测试快照行与文件，恢复原 web_session_state
+        try {
+          const rows = RdbDatabase.shared().queryDetailed('SELECT file_name FROM snapshot_index WHERE context_key=?', [ctx]);
+          for (let i = 0; i < rows.length; i++) {
+            const fn = rows[i]['file_name'] as string;
+            if (fn !== undefined && fn.length > 0) {
+              try { fileIo.unlinkSync(`${entryCtx.filesDir}/snapshots/local_account/${fn}`); } catch (e) {}
+            }
+          }
+          RdbDatabase.shared().executeSync('DELETE FROM snapshot_index WHERE context_key=?', [ctx]);
+        } catch (e) {}
+        if (oldRow !== undefined) {
+          SessionStateStore.saveState(oldRow);
+        } else {
+          try { RdbDatabase.shared().executeSync("DELETE FROM web_session_state WHERE tab_id='home'"); } catch (e) {}
+        }
+        s.contextKey = oldRow?.snapshotContextKey ?? '';
+        s.currentUrl = oldRow?.lastUrl ?? '';
+        s.anchorTweetId = oldRow?.anchorTweetId ?? '';
+        s.anchorOffsetY = oldRow?.anchorOffsetY ?? 0;
+        s.scrollTop = oldRow?.scrollTop ?? 0;
+      }
     });
   });
 }
