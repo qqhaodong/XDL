@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/branding/xdl-icon.png" alt="XDL 应用图标" width="128" height="128" />
+</p>
+
 # X 媒体浏览器与下载器（XDL）
 
 ![Platform](https://img.shields.io/badge/iOS-16.0%2B-blue)
