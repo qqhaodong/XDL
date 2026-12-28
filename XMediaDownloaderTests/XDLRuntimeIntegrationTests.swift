@@ -175,7 +175,15 @@ final class XDLRuntimeIntegrationTests: XCTestCase {
         }
         XCTAssertNotNil(RouterCoordinator.shared.activePlayerSession)
         XCTAssertTrue(PlayerPresenter.shared.isPresented, "Player must be presented as a fullScreen modal over key window")
-        XCTAssertTrue(PlayerOrientationGate.shared.allowsLandscape, "Landscape gate must be enabled for 1280x720 video")
+        XCTAssertFalse(PlayerOrientationGate.shared.allowsLandscape, "Landscape gate must stay off on open even for 1280x720 video (manual landscape only)")
+        XCTAssertEqual(RouterCoordinator.shared.activePlayerSession?.landscapeMode, false, "Wide video must start in portrait")
+        RouterCoordinator.shared.activePlayerSession?.toggleManualOrientation()
+        XCTAssertTrue(PlayerOrientationGate.shared.allowsLandscape, "Manual toggle must enable landscape gate")
+        XCTAssertEqual(RouterCoordinator.shared.activePlayerSession?.landscapeMode, true)
+        try await Task.sleep(nanoseconds: 800_000_000)
+        RouterCoordinator.shared.activePlayerSession?.toggleManualOrientation()
+        XCTAssertFalse(PlayerOrientationGate.shared.allowsLandscape, "Second manual toggle must return to portrait")
+        try await Task.sleep(nanoseconds: 800_000_000)
 
         // Exercise the real UIButton close action (✕)
         PlayerPresenter.shared.tapCloseButton()

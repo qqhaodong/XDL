@@ -96,11 +96,9 @@ public final class PlayerSession {
             self.index = 0
         }
         if !items.isEmpty {
-            let cur = items[self.index]
-            let decision = PlayerOrientationPolicy.decide(manual: nil, width: cur.width, height: cur.height)
-            // Initial loading stays portrait until metadata/size resolves (or use known local dimensions)
-            self.landscapeMode = cur.width > 0 && cur.height > 0 ? decision.landscapeMode : false
-            self.reasonText = cur.width > 0 && cur.height > 0 ? decision.reasonText : "正在准备播放"
+            // 打开播放器一律默认竖屏，绝不按视频宽高比自动横屏；横屏仅由用户点击按钮决定
+            self.landscapeMode = false
+            self.reasonText = "默认竖屏 · 可手动切换横屏"
         }
     }
 
@@ -134,9 +132,10 @@ public final class PlayerSession {
     }
 
     public func setLandscapeMode(_ landscape: Bool, reason: String) {
+        let changed = (landscapeMode != landscape)
         landscapeMode = landscape
         reasonText = reason
-        onApplyLandscapeOrientation?(landscape)
+        if changed { onApplyLandscapeOrientation?(landscape) }
         notifyState()
     }
 
@@ -150,12 +149,12 @@ public final class PlayerSession {
         guard newIndex >= 0 && newIndex < items.count, newIndex != index else { return }
         onRequestReleaseEngine?() // stop old stream, do NOT close player window
         index = newIndex
-        manualOrientation = nil // O6: clear manual override on video switch
-        firstFrameCorrected = false
+        // 用户手动选择的方向在本次播放会话内跨视频保持；未手动选择则始终保持竖屏（不按宽高比跳变）
+        firstFrameCorrected = true
         positionMs = 0
         lastPlayPositionMs = 0
         phase = .loading
-        applyAutoOrientation() // Re-decide by new video width/height
+        applyAutoOrientation()
         if let item = currentItem {
             onRequestLoadAndPlay?(item, 0)
         }
@@ -171,17 +170,11 @@ public final class PlayerSession {
     }
 
     public func onDecoderReportedSize(width w: Int, height h: Int) {
-        guard w > 0, h > 0 else { return }
-        let oldW = items[index].width
-        let oldH = items[index].height
+        guard w > 0, h > 0, items.indices.contains(index) else { return }
+        // 仅更新分辨率展示，绝不因解码器上报宽高比而改变横竖屏
         items[index].width = w
         items[index].height = h
-        if PlayerOrientationPolicy.shouldCorrectOnFirstFrame(firstFrameCorrected: firstFrameCorrected, oldW: oldW, oldH: oldH, newW: w, newH: h, manual: manualOrientation) {
-            firstFrameCorrected = true
-            applyAutoOrientation() // Correct ONCE if estimated shape differed from real shape
-        } else if !firstFrameCorrected {
-            firstFrameCorrected = true
-        }
+        firstFrameCorrected = true
         notifyState()
     }
 

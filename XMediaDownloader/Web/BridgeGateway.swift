@@ -149,15 +149,29 @@ public final class BridgeGateway: NSObject, WKScriptMessageHandlerWithReply {
                 replyHandler(BridgeValidator.envelopeOK(["received": true]), nil)
 
             case "snapshot.lookup":
-                let data = SnapshotStore.shared.lookup(
-                    contextKey: (p["contextKey"] as? String) ?? "home:foryou",
-                    operationName: (p["operationName"] as? String) ?? "",
-                    bizParamsCanonical: (p["bizParamsCanonical"] as? String) ?? "{}",
-                    cursor: (p["cursor"] as? String) ?? ""
-                )
+                let ck = (p["contextKey"] as? String) ?? "home:foryou"
+                let op = (p["operationName"] as? String) ?? ""
+                let biz = (p["bizParamsCanonical"] as? String) ?? "{}"
+                let cursor = (p["cursor"] as? String) ?? ""
+                // Multi-page merged first page: if replay anchor lies beyond page 1, pre-merge cursor-chain pages (§6.6)
+                let targetBox = self.box
+                if cursor.isEmpty, let b = targetBox, b.isReplayMode, let anchor = b.replayAnchor, !anchor.tweetId.isEmpty {
+                    if b.mergedReplayFirstBody == nil {
+                        b.mergedReplayFirstBody = SnapshotStore.shared.buildMergedReplayFirstPage(
+                            contextKey: ck, operationName: op, bizParamsCanonical: biz, anchorTweetId: anchor.tweetId, maxPages: 8
+                        )
+                    }
+                    if let m = b.mergedReplayFirstBody {
+                        let data = SnapshotStore.shared.makeLookupPayload(bodyStr: m.body, fetchedAt: m.fetchedAt, nextCursor: m.nextCursor, byteSize: m.byteSize)
+                        DiagnosticsKit.shared.log("bridge", "snapshot.lookup 多页预拼接首屏 op=\(op) ck=\(ck) bytes=\(m.body.utf8.count)")
+                        replyHandler(BridgeValidator.envelopeOK(data), nil)
+                        return
+                    }
+                }
+                let data = SnapshotStore.shared.lookup(contextKey: ck, operationName: op, bizParamsCanonical: biz, cursor: cursor)
                 if snapshotLogBudget > 0 {
                     snapshotLogBudget -= 1
-                    DiagnosticsKit.shared.log("bridge", "snapshot.lookup op=\(p["operationName"] ?? "") ck=\(p["contextKey"] ?? "") hit=\(data["hit"] ?? false)")
+                    DiagnosticsKit.shared.log("bridge", "snapshot.lookup op=\(op) ck=\(ck) hit=\(data["hit"] ?? false)")
                 }
                 replyHandler(BridgeValidator.envelopeOK(data), nil)
 

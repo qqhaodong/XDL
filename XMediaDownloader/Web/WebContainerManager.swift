@@ -48,6 +48,7 @@ public final class WebBox: NSObject {
     public var isReplayMode: Bool = false
     public var replayContextKey: String = ""
     public var replayAnchor: (tweetId: String, offsetY: Double, scrollTop: Double)?
+    public var mergedReplayFirstBody: (body: String, nextCursor: String?, fetchedAt: Int64, byteSize: Int)?
     public var replayAnchorRestored: Bool = false
     public var replayPrepareTimeoutWorkItem: DispatchWorkItem?
     public var isManualRefreshing: Bool = false
@@ -184,6 +185,7 @@ public final class WebContainerManager: NSObject, ObservableObject, WKNavigation
     private var restorePreparedForResident = Set<String>()
     private let sessionDB: SQLiteDatabase = DownloadDB.shared.db
     private var cookieSyncTask: Task<Void, Never>?
+    private var lastBackgroundCaptureAt: TimeInterval = 0
 
     private override init() {
         super.init()
@@ -368,6 +370,7 @@ public final class WebContainerManager: NSObject, ObservableObject, WKNavigation
         box.replayContextKey = cleanCtx
         box.contextKey = cleanCtx
         box.replayAnchor = (row.1, row.2, row.3)
+        box.mergedReplayFirstBody = nil
         box.replayAnchorRestored = false
 
         // Inject replay flag AT DOCUMENT START BEFORE page JS runs -> zero race with first GraphQL fetch!
@@ -415,6 +418,7 @@ public final class WebContainerManager: NSObject, ObservableObject, WKNavigation
         guard !box.isManualRefreshing else { return }
         box.isManualRefreshing = true
         box.isReplayMode = false
+        box.mergedReplayFirstBody = nil
         box.replayPrepareTimeoutWorkItem?.cancel()
         SnapshotStore.shared.clearProtectedLocks()
         stateTick &+= 1
@@ -442,15 +446,29 @@ public final class WebContainerManager: NSObject, ObservableObject, WKNavigation
     /// Capture live scroll anchor via JS then persist web_session_state + cookies (called on app backgrounding).
     public func captureAllAnchorsAndSaveOnBackground() {
         let boxes = [homeBox, searchBox].compactMap { $0 }
+        // 1. 同步先把内存中最近一次上报的位置落库（App 退后台几毫秒内即可能被挂起，纯异步 JS 回调经常来不及执行）
+        for box in boxes { saveSessionState(for: box) }
+
+        let nowTs = Date().timeIntervalSince1970
+        if nowTs - lastBackgroundCaptureAt < 1.5 { return } // .inactive + .background 连续触发时去重
+        lastBackgroundCaptureAt = nowTs
+
         for box in boxes {
             box.webView.evaluateJavaScript(ScriptPack.captureAnchorJS, in: nil, in: .page) { [weak self] evalResult in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     if case .success(let val) = evalResult, let s = val as? String, let data = s.data(using: .utf8),
                        let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                        if let aid = dict["anchorTweetId"] as? String { box.anchorTweetId = aid }
-                        if let ay = (dict["anchorOffsetY"] as? NSNumber)?.doubleValue { box.anchorOffsetY = ay }
-                        if let st = (dict["scrollTop"] as? NSNumber)?.doubleValue { box.scrollTop = st }
+                        let locked = (dict["scrollLocked"] as? Bool) ?? false
+                        let reused = (dict["reusedLastGood"] as? Bool) ?? false
+                        let st = (dict["scrollTop"] as? NSNumber)?.doubleValue ?? 0
+                        let aid = (dict["anchorTweetId"] as? String) ?? ""
+                        // 弹窗锁滚动且无历史可信锚点时，拒绝把已有的非零位置覆盖成 0
+                        if !(locked && !reused && st == 0 && box.scrollTop > 0) {
+                            if !aid.isEmpty { box.anchorTweetId = aid }
+                            if let ay = (dict["anchorOffsetY"] as? NSNumber)?.doubleValue { box.anchorOffsetY = ay }
+                            if dict["scrollTop"] != nil { box.scrollTop = st }
+                        }
                     }
                     self.saveSessionState(for: box)
                 }
@@ -462,18 +480,64 @@ public final class WebContainerManager: NSObject, ObservableObject, WKNavigation
         }
     }
 
+    private func isPersistableTimelineContext(_ ck: String) -> Bool {
+        return ck.hasPrefix("home:") || ck.hasPrefix("explore") || ck.hasPrefix("search:")
+    }
+
+    private func isNonTimelinePageUrl(_ urlStr: String) -> Bool {
+        return urlStr.contains("/i/flow/") || urlStr.contains("/i/jf/") || urlStr.contains("/onboarding")
+            || urlStr.contains("/login") || urlStr.contains("mode=login") || urlStr.contains("mode=signup")
+    }
+
     public func saveSessionState(for box: WebBox) {
         guard let tabId = box.kind.sessionTabId else { return }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         let uid = SnapshotStore.effectiveOwnerUserId()
+        typealias OldRow = (url: String, aid: String, ay: Double, st: Double, ctx: String)
+        let oldRows: [OldRow] = (try? sessionDB.query(
+            "SELECT last_url, anchor_tweet_id, anchor_offset_y, scroll_top, snapshot_context_key FROM web_session_state WHERE tab_id=?",
+            bindings: [tabId]
+        ) { s -> OldRow in
+            return (SQLiteDatabase.text(s, 0), SQLiteDatabase.optText(s, 1) ?? "", SQLiteDatabase.optDouble(s, 2) ?? 0, SQLiteDatabase.optDouble(s, 3) ?? 0, SQLiteDatabase.optText(s, 4) ?? "")
+        }) ?? []
+        let old = oldRows.first
+
+        // 防污染：登录页/流程页 URL 与 other/detail/notifications 上下文不覆盖时间线的 last_url 与 snapshot_context_key
+        var urlToSave = box.currentURLString.isEmpty ? box.rootURL.absoluteString : box.currentURLString
+        if isNonTimelinePageUrl(urlToSave) {
+            if let o = old, !o.url.isEmpty, !isNonTimelinePageUrl(o.url) {
+                urlToSave = o.url
+            } else {
+                urlToSave = box.rootURL.absoluteString
+            }
+        }
+
+        let ctxToSave: String
+        if isPersistableTimelineContext(box.contextKey) {
+            ctxToSave = box.contextKey
+        } else if let o = old, isPersistableTimelineContext(o.ctx) {
+            ctxToSave = o.ctx
+        } else {
+            ctxToSave = box.kind == .home ? "home:foryou" : "explore:default"
+        }
+
+        var aidToSave = box.anchorTweetId
+        var ayToSave = box.anchorOffsetY
+        var stToSave = box.scrollTop
+        if box.anchorTweetId.isEmpty, let o = old, !o.aid.isEmpty {
+            aidToSave = o.aid
+            ayToSave = o.ay
+            if box.scrollTop == 0 { stToSave = o.st }
+        }
+
         try? sessionDB.run("""
             INSERT OR REPLACE INTO web_session_state
             (tab_id, last_url, last_non_root_back_url, anchor_tweet_id, anchor_offset_y, scroll_top, snapshot_context_key, context_chain_json, owner_user_id, updated_at)
             VALUES (?,?,?,?,?,?,?,?,?,?)
             """, bindings: [
-                tabId, box.currentURLString.isEmpty ? box.rootURL.absoluteString : box.currentURLString,
-                box.rootURL.absoluteString, box.anchorTweetId, box.anchorOffsetY, box.scrollTop,
-                box.contextKey, nil, uid, nowMs
+                tabId, urlToSave,
+                box.rootURL.absoluteString, aidToSave, ayToSave, stToSave,
+                ctxToSave, nil, uid, nowMs
             ])
     }
 
@@ -481,6 +545,7 @@ public final class WebContainerManager: NSObject, ObservableObject, WKNavigation
         restorePreparedForResident.removeAll()
         for b in [homeBox, searchBox].compactMap({ $0 }) {
             b.isReplayMode = false
+            b.mergedReplayFirstBody = nil
             b.replayAnchor = nil
             b.contextKey = b.kind == .home ? "home:foryou" : "explore:default"
             // Explicit user-triggered logout: navigate once to root URL to reflect logged-out state

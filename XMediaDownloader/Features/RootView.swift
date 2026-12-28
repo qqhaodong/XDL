@@ -119,8 +119,9 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.2), value: router.pushStack.count)
         .onAppear { router.start() }
         .onChange(of: scenePhase) { phase in
-            if phase == .background {
+            if phase == .background || phase == .inactive {
                 // Persist cookies, session URLs and scroll anchors so force-quit after background restores position
+                // .inactive covers app-switcher swipe-to-kill where .background window is too short for async JS
                 WebContainerManager.shared.captureAllAnchorsAndSaveOnBackground()
             } else if phase == .active {
                 DownloadScheduler.shared.onAppBecameActive()

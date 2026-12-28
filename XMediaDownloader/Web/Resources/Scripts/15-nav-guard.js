@@ -53,12 +53,15 @@
 
   var origPush = history.pushState;
   history.pushState = function () {
+    // 跳转详情/打开路由弹窗前，先强刷一次离开页的真实浏览位置，避免库里只存到详情页路由或弹窗锚点
+    reportAnchorNow(120);
     var r = origPush.apply(this, arguments);
     setTimeout(function () { reportRoute(true); }, 60);
     return r;
   };
   var origReplace = history.replaceState;
   history.replaceState = function () {
+    reportAnchorNow(120);
     var r = origReplace.apply(this, arguments);
     setTimeout(function () { reportRoute(true); }, 60);
     return r;
@@ -93,19 +96,39 @@
     }
   }, true);
 
-  // 节流上报位置锚点（1s 最多一次，供冷启动会话位置持久化）
+  // 位置锚点上报：滚动节流 500ms（对齐 AppConstants.anchorRecordThrottleMs）；
+  // 弹窗锁滚动期间不重复上报缓存锚点；touchend / visibilitychange / pagehide 立即强刷，防滑完马上退后台丢位置
   var lastAnchorTs = 0;
-  window.addEventListener('scroll', function () {
-    var now = Date.now();
-    if (now - lastAnchorTs < 1000) return;
-    lastAnchorTs = now;
-    if (typeof window.__XDL__.capturePositionAnchor === 'function') {
+  function reportAnchorNow(minIntervalMs) {
+    try {
+      if (window.__xdlIsLoginFlow && window.__xdlIsLoginFlow()) return;
+      var now = Date.now();
+      if (now - lastAnchorTs < (minIntervalMs == null ? 500 : minIntervalMs)) return;
+      if (typeof window.__XDL__.capturePositionAnchor !== 'function') return;
       var a = window.__XDL__.capturePositionAnchor();
+      // 弹窗锁滚动且没有新位置变化时不重复写库
+      if (a.reusedLastGood && a.scrollLocked && minIntervalMs >= 200 && minIntervalMs < 1000) return;
+      lastAnchorTs = now;
       a.contextKey = contextInfo().contextKey;
-      a.url = location.href;
       window.__xdlBridgeSend('nav.anchorReport', a);
-    }
+    } catch (_) {}
+  }
+
+  window.__XDL__.flushAnchorNow = function () { reportAnchorNow(0); };
+
+  window.addEventListener('scroll', function () {
+    reportAnchorNow(500);
   }, { passive: true });
+
+  window.addEventListener('touchend', function () {
+    setTimeout(function () { reportAnchorNow(400); }, 300);
+  }, { passive: true });
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') reportAnchorNow(0);
+  });
+  window.addEventListener('pagehide', function () { reportAnchorNow(0); });
+  window.addEventListener('freeze', function () { reportAnchorNow(0); });
 
   function boot() {
     reportRoute(true);

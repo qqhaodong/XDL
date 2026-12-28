@@ -835,9 +835,25 @@ public final class RouterCoordinator: ObservableObject, BridgeActionDelegate, We
     public func handleAnchorReport(params: [String: Any], source: WebContainerKind) {
         let box = source == .home ? WebContainerManager.shared.homeBox : WebContainerManager.shared.searchBox
         guard let b = box else { return }
-        b.anchorTweetId = (params["anchorTweetId"] as? String) ?? b.anchorTweetId
-        b.anchorOffsetY = (params["anchorOffsetY"] as? NSNumber)?.doubleValue ?? b.anchorOffsetY
-        b.scrollTop = (params["scrollTop"] as? NSNumber)?.doubleValue ?? b.scrollTop
+        let ck = (params["contextKey"] as? String) ?? ""
+        let isTimelineCk = ck.hasPrefix("home:") || ck.hasPrefix("explore") || ck.hasPrefix("search:")
+        // 详情页 / 弹窗路由 / 登录页（contextKey 为 detail:、other、notifications 等）上报的位置绝不污染时间线锚点
+        guard isTimelineCk else { return }
+        let boxCk = b.contextKey
+        if boxCk.hasPrefix("home:") || boxCk.hasPrefix("search:") || boxCk.hasPrefix("explore") {
+            // 子流/搜索词不一致时不串写（例如从 forYou 切到 following 瞬间迟到的 forYou 锚点）
+            if ck != boxCk && !(boxCk == "explore:default" && ck.hasPrefix("explore")) { return }
+        }
+
+        let locked = (params["scrollLocked"] as? Bool) ?? false
+        let reused = (params["reusedLastGood"] as? Bool) ?? false
+        let st = (params["scrollTop"] as? NSNumber)?.doubleValue ?? b.scrollTop
+        let aid = (params["anchorTweetId"] as? String) ?? ""
+        if locked && !reused && st == 0 && b.scrollTop > 0 { return }
+
+        if !aid.isEmpty { b.anchorTweetId = aid }
+        if let ay = (params["anchorOffsetY"] as? NSNumber)?.doubleValue { b.anchorOffsetY = ay }
+        if params["scrollTop"] != nil { b.scrollTop = st }
         WebContainerManager.shared.saveSessionState(for: b)
     }
 

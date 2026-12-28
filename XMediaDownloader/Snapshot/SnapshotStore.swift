@@ -55,6 +55,16 @@ public final class SnapshotStore {
             let item = queue[head]
             head += 1
             if let dict = item as? [String: Any] {
+                // X 标准 TimelineTimelineCursor：cursorType == "Bottom" 的 value 才是下一页 variables.cursor 请求参数
+                if let ctype = dict["cursorType"] as? String, ctype.lowercased() == "bottom",
+                   let val = dict["value"] as? String, !val.isEmpty {
+                    return val
+                }
+                if let content = dict["content"] as? [String: Any],
+                   let ctype = content["cursorType"] as? String, ctype.lowercased() == "bottom",
+                   let val = content["value"] as? String, !val.isEmpty {
+                    return val
+                }
                 // Direct bottom cursor field first
                 for key in dict.keys where key.contains("bottom") && key.lowercased().contains("cursor") {
                     if let s = dict[key] as? String, s.contains("cursor-bottom-") { return s }
@@ -278,13 +288,17 @@ public final class SnapshotStore {
         try? db.run("UPDATE snapshot_index SET last_accessed_at=? WHERE key_hash=?", bindings: [nowMs, kh])
 
         let bodyStr = String(decoding: data, as: UTF8.self)
+        return makeLookupPayload(bodyStr: bodyStr, fetchedAt: row.2, nextCursor: row.3, byteSize: Int(row.1))
+    }
+
+    public func makeLookupPayload(bodyStr: String, fetchedAt: Int64, nextCursor: String?, byteSize: Int) -> [String: Any] {
         if bodyStr.utf8.count <= AppConstants.bridgeInlineMaxBytes {
             return [
                 "hit": true,
                 "body": bodyStr,
-                "fetchedAt": row.2,
-                "nextCursor": row.3 ?? NSNull(),
-                "byteSize": row.1
+                "fetchedAt": fetchedAt,
+                "nextCursor": nextCursor ?? NSNull(),
+                "byteSize": byteSize
             ]
         }
 
@@ -298,17 +312,158 @@ public final class SnapshotStore {
                 guard let oldest = handles.min(by: { $0.value.createdAt < $1.value.createdAt })?.key else { break }
                 handles.removeValue(forKey: oldest)
             }
-            handles[handleId] = ReadHandle(parts: parts, byteSize: data.count, fetchedAt: row.2, nextCursor: row.3, readIndices: [], createdAt: now)
+            handles[handleId] = ReadHandle(parts: parts, byteSize: byteSize, fetchedAt: fetchedAt, nextCursor: nextCursor, readIndices: [], createdAt: now)
         }
 
         return [
             "hit": true,
             "transferId": handleId,
             "chunkCount": parts.count,
-            "totalBytes": row.1,
-            "fetchedAt": row.2,
-            "nextCursor": row.3 ?? NSNull()
+            "totalBytes": byteSize,
+            "fetchedAt": fetchedAt,
+            "nextCursor": nextCursor ?? NSNull()
         ]
+    }
+
+    // MARK: - Multi-page merged first page for anchor replay (tech doc §6.6)
+
+    private func readStoredPage(contextKey: String, operationName: String, bizParamsCanonical: String, cursor: String) -> (body: String, nextCursor: String?, fetchedAt: Int64, keyHash: String)? {
+        let ownerUserId = currentOwnerUserId()
+        let kh = Self.keyHash(contextKey: contextKey, operationName: operationName, bizParams: bizParamsCanonical, cursor: cursor)
+        typealias Row = (fileName: String, byteSize: Int64, fetchedAt: Int64, nextCursor: String?, ownerUserId: String, schemaVersion: Int64, keyHash: String)
+        let mapper: (OpaquePointer) -> Row = { s in
+            return (
+                SQLiteDatabase.text(s, 0), SQLiteDatabase.int64(s, 1), SQLiteDatabase.int64(s, 2),
+                SQLiteDatabase.optText(s, 3), SQLiteDatabase.text(s, 4), SQLiteDatabase.int64(s, 5), SQLiteDatabase.text(s, 6)
+            )
+        }
+        var rows: [Row] = (try? db.query(
+            "SELECT file_name, byte_size, fetched_at, next_cursor, owner_user_id, schema_version, key_hash FROM snapshot_index WHERE key_hash=?",
+            bindings: [kh], map: mapper
+        )) ?? []
+        // Cursor pages occasionally carry slightly different non-canonical biz params in historical rows; fallback by exact cursor key
+        if rows.isEmpty && !cursor.isEmpty {
+            rows = (try? db.query(
+                "SELECT file_name, byte_size, fetched_at, next_cursor, owner_user_id, schema_version, key_hash FROM snapshot_index WHERE context_key=? AND operation_name=? AND cursor=? AND owner_user_id=? ORDER BY last_accessed_at DESC LIMIT 1",
+                bindings: [contextKey, operationName, cursor, ownerUserId], map: mapper
+            )) ?? []
+        }
+        guard let row = rows.first, row.4 == ownerUserId, Int(row.5) == AppConstants.snapshotSchemaVersion else { return nil }
+        let fileURL = ownerDir(ownerUserId: ownerUserId).appendingPathComponent(row.0)
+        guard let data = try? Data(contentsOf: fileURL) else { return nil }
+        return (String(decoding: data, as: UTF8.self), row.3, row.2, row.6)
+    }
+
+    private func bodyContainsAnchor(_ body: String, anchorId: String) -> Bool {
+        guard !anchorId.isEmpty else { return false }
+        return body.contains("tweet-\(anchorId)")
+            || body.contains("\"rest_id\":\"\(anchorId)\"")
+            || body.contains("\"rest_id\" : \"\(anchorId)\"")
+    }
+
+    private func findTimelineInstruction(in node: Any) -> (NSMutableDictionary, NSMutableArray)? {
+        if let dict = node as? NSMutableDictionary, let instrs = dict["instructions"] as? [Any] {
+            // Prefer TimelineAddEntries instruction carrying entries
+            for case let instr as NSMutableDictionary in instrs {
+                if let entries = instr["entries"] as? NSMutableArray {
+                    let t = instr["type"] as? String ?? ""
+                    if t.isEmpty || t == "TimelineAddEntries" { return (instr, entries) }
+                }
+            }
+            for case let instr as NSMutableDictionary in instrs {
+                if let entries = instr["entries"] as? NSMutableArray { return (instr, entries) }
+            }
+        }
+        if let dict = node as? [String: Any] ?? (node as? NSMutableDictionary) as? [String: Any] {
+            for (_, v) in dict where v is [String: Any] || v is NSMutableDictionary || v is [Any] || v is NSMutableArray {
+                if let found = findTimelineInstruction(in: v) { return found }
+            }
+        } else if let arr = node as? [Any] ?? (node as? NSMutableArray) as? [Any] {
+            for v in arr {
+                if let found = findTimelineInstruction(in: v) { return found }
+            }
+        }
+        return nil
+    }
+
+    private func isCursorEntry(_ entry: [String: Any], entryId: String) -> Bool {
+        if entryId.hasPrefix("cursor-bottom-") || entryId.hasPrefix("cursor-top-") { return true }
+        if let content = entry["content"] as? [String: Any], let tn = content["__typename"] as? String, tn.contains("Cursor") { return true }
+        return false
+    }
+
+    /// Merge cached cursor-chain pages into first page so anchor tweet (e.g. page 5) exists in DOM immediately.
+    /// Cursor chain alignment: output bottom cursor is page K's nextCursor == page K+1's request cursor.
+    /// Any structural mismatch safely falls back to unmodified page 1 (never returns malformed GraphQL JSON).
+    public func buildMergedReplayFirstPage(contextKey: String, operationName: String, bizParamsCanonical: String, anchorTweetId: String, maxPages: Int = 8) -> (body: String, nextCursor: String?, fetchedAt: Int64, byteSize: Int)? {
+        guard !anchorTweetId.isEmpty, let first = readStoredPage(contextKey: contextKey, operationName: operationName, bizParamsCanonical: bizParamsCanonical, cursor: "") else { return nil }
+        let firstFallback = (first.body, first.nextCursor, first.fetchedAt, first.body.utf8.count)
+        if bodyContainsAnchor(first.body, anchorId: anchorTweetId) {
+            return firstFallback
+        }
+
+        var chain = [first]
+        var curCursor = first.nextCursor
+        var seenHashes: Set<String> = [first.keyHash]
+        var found = false
+        while !found, let cc = curCursor, !cc.isEmpty, chain.count < max(1, maxPages) {
+            guard let page = readStoredPage(contextKey: contextKey, operationName: operationName, bizParamsCanonical: bizParamsCanonical, cursor: cc),
+                  !seenHashes.contains(page.keyHash) else { break }
+            seenHashes.insert(page.keyHash)
+            chain.append(page)
+            curCursor = page.nextCursor
+            found = bodyContainsAnchor(page.body, anchorId: anchorTweetId)
+        }
+        guard chain.count > 1 else { return firstFallback }
+
+        var roots: [Any] = []
+        var parts: [(instr: NSMutableDictionary, entries: NSMutableArray)] = []
+        for p in chain {
+            guard let data = p.body.data(using: .utf8),
+                  let root = try? JSONSerialization.jsonObject(with: data, options: .mutableContainers),
+                  let foundPart = findTimelineInstruction(in: root) else {
+                return firstFallback
+            }
+            roots.append(root)
+            parts.append(foundPart)
+        }
+
+        let mergedEntries = NSMutableArray()
+        var seenEntryIds = Set<String>()
+        var lastBottomCursor: [String: Any]? = nil
+        for (instr, entries) in parts {
+            _ = instr
+            for case let e as [String: Any] in entries {
+                let eid = e["entryId"] as? String ?? ""
+                if isCursorEntry(e, entryId: eid) {
+                    if eid.contains("bottom") { lastBottomCursor = e }
+                    continue
+                }
+                if !eid.isEmpty {
+                    if seenEntryIds.contains(eid) { continue }
+                    seenEntryIds.insert(eid)
+                }
+                mergedEntries.add(e)
+            }
+        }
+        if let bc = lastBottomCursor { mergedEntries.add(bc) }
+        parts[0].instr["entries"] = mergedEntries
+
+        let lastNext = chain.last?.nextCursor ?? nil
+        guard JSONSerialization.isValidJSONObject(roots[0]),
+              let outData = try? JSONSerialization.data(withJSONObject: roots[0], options: []),
+              !outData.isEmpty,
+              outData.count <= AppConstants.maxRecordBodyBytes else {
+            return firstFallback
+        }
+        let outStr = String(decoding: outData, as: UTF8.self)
+        // Protect consumed chain pages from LRU eviction for the protection TTL
+        let protectUntil = Int64(Date().timeIntervalSince1970 * 1000) + Int64(AppConstants.protectedChainTtlSec) * 1000
+        for p in chain {
+            try? db.run("UPDATE snapshot_index SET protected_until=? WHERE key_hash=?", bindings: [protectUntil, p.keyHash])
+        }
+        DiagnosticsKit.shared.log("snapshot", "多页合成首屏完成 合并\(chain.count)页 entries=\(mergedEntries.count) 命中锚点=\(found) 字节=\(outData.count)")
+        return (outStr, lastNext, first.fetchedAt, outData.count)
     }
 
     public func readChunk(transferId: String, seq: Int) -> [String: Any]? {

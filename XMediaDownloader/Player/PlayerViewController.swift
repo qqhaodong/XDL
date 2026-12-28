@@ -52,6 +52,7 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
     private let gestureHintLabel = UILabel()
 
     private var hideControlsWorkItem: DispatchWorkItem?
+    private let controlsAutoHideSeconds: TimeInterval = 3.5
     private var isDraggingSlider = false
     private var sizePollTimer: Timer?
     private var didStartCloseSequence = false
@@ -115,6 +116,8 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
 
         // Render immediately (<100ms) and load first item async
         renderSessionState()
+        applyControlsVisibilityNow()
+        scheduleControlsAutoHide()
         if session.closeRequested {
             DispatchQueue.main.async { [weak self] in self?.executeCloseSequence() }
             return
@@ -153,6 +156,7 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
         topBar.backgroundColor = UIColor.black.withAlphaComponent(0.55)
         topBar.layer.cornerRadius = 12
         topBar.translatesAutoresizingMaskIntoConstraints = false
+        topBar.accessibilityIdentifier = "xdl.player.topBar"
         view.addSubview(topBar)
 
         closeButton.setTitle("✕", for: .normal)
@@ -182,6 +186,8 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
         orientationButton.layer.cornerRadius = 8
         orientationButton.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
         orientationButton.addTarget(self, action: #selector(orientationTapped), for: .touchUpInside)
+        orientationButton.accessibilityIdentifier = "xdl.player.orientation"
+        orientationButton.accessibilityLabel = "切换横竖屏"
 
         downloadButton.setTitle("↓ 下载", for: .normal)
         downloadButton.setTitleColor(.white, for: .normal)
@@ -217,6 +223,7 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
         bottomBar.backgroundColor = UIColor.black.withAlphaComponent(0.62)
         bottomBar.layer.cornerRadius = 14
         bottomBar.translatesAutoresizingMaskIntoConstraints = false
+        bottomBar.accessibilityIdentifier = "xdl.player.bottomBar"
         view.addSubview(bottomBar)
         bottomBar.addSubview(progressSlider)
         bottomBar.addSubview(timeLabel)
@@ -446,6 +453,8 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
 
     private func setupGestures() {
         let tap = UITapGestureRecognizer(target: self, action: #selector(singleTap))
+        tap.delegate = self
+        tap.cancelsTouchesInView = false
         view.addGestureRecognizer(tap)
 
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(doubleTapGesture(_:)))
@@ -474,9 +483,13 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
     }
 
     public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        // Only single tap (for controls toggle) is sensitive to control-bar touches; double tap & pan also skip controls
         var v: UIView? = touch.view
         while let cur = v {
             if cur === closeButton || cur === retryButton || cur === errorCloseButton || cur === downloadButton || cur === orientationButton {
+                return false
+            }
+            if cur === errorCard || (session.controlsVisible && (cur === topBar || cur === bottomBar || cur === progressSlider)) {
                 return false
             }
             if cur === view { break }
@@ -494,8 +507,8 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
             let loc = p.location(in: view)
             // Avoid hijacking bottom progress slider area or top-left close button
             let bottomBarFrame = bottomBar.frame.insetBy(dx: -10, dy: -10)
-            if !bottomBar.isHidden && bottomBarFrame.contains(loc) { return false }
-            if closeButton.frame.insetBy(dx: -12, dy: -12).contains(loc) { return false }
+            if session.controlsVisible && !bottomBar.isHidden && bottomBarFrame.contains(loc) { return false }
+            if session.controlsVisible && closeButton.frame.insetBy(dx: -12, dy: -12).contains(loc) { return false }
             let velocity = p.velocity(in: view)
             return velocity.y > 100 && abs(velocity.y) > abs(velocity.x) * 1.2
         }
@@ -609,16 +622,7 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
         speedButton.setTitle("\(formatRate(session.rateValue))", for: .normal)
         muteButton.setTitle(session.isMuted ? "静音" : "声音", for: .normal)
 
-        // Controls are NEVER hidden: top bar, bottom controls and ✕ close button always visible (user requirement)
-        session.controlsVisible = true
-        topBar.isHidden = false
-        bottomBar.isHidden = false
-        engineBadge.isHidden = false
-
-        // ✕ close button NEVER hides with auto-hidden control bars — always topmost and interactive
-        closeButton.isHidden = false
-        closeButton.alpha = 1.0
-        closeButton.isUserInteractionEnabled = true
+        // 控制栏显隐由 setControlsVisible / 自动隐藏定时器管理；这里只做层级维护，绝不强制改回常显
         view.bringSubviewToFront(topBar)
         if !errorCard.isHidden {
             view.bringSubviewToFront(errorCard)
@@ -641,13 +645,66 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
         return String(format: "%02d:%02d", m, s)
     }
 
-    private func scheduleControlsAutoHide() {
-        // Never auto-hide controls: user explicitly requires persistent control bar & ✕ button
+    private func applyControlsVisibilityNow() {
+        let vis = session.controlsVisible
+        for v in [topBar, bottomBar, engineBadge, closeButton] {
+            v.isHidden = !vis
+            v.alpha = vis ? 1.0 : 0.0
+        }
+        topBar.isUserInteractionEnabled = vis
+        bottomBar.isUserInteractionEnabled = vis
+        closeButton.isUserInteractionEnabled = vis
+        view.bringSubviewToFront(topBar)
+        view.bringSubviewToFront(closeButton)
+        view.bringSubviewToFront(playerToastLabel)
+    }
+
+    private func setControlsVisible(_ visible: Bool, animated: Bool) {
         hideControlsWorkItem?.cancel()
         hideControlsWorkItem = nil
-        if !session.controlsVisible {
-            session.controlsVisible = true
+        session.controlsVisible = visible
+        if visible {
+            view.bringSubviewToFront(topBar)
+            view.bringSubviewToFront(closeButton)
+            view.bringSubviewToFront(playerToastLabel)
         }
+        let changes = {
+            for v in [self.topBar, self.bottomBar, self.engineBadge, self.closeButton] {
+                v.alpha = visible ? 1.0 : 0.0
+            }
+        }
+        let completion: (Bool) -> Void = { _ in
+            guard !self.didStartCloseSequence else { return }
+            if self.session.controlsVisible != visible { return } // 期间又被反向切换则忽略旧回调
+            for v in [self.topBar, self.bottomBar, self.engineBadge, self.closeButton] {
+                v.isHidden = !self.session.controlsVisible
+            }
+        }
+        for v in [topBar, bottomBar, engineBadge, closeButton] {
+            v.isUserInteractionEnabled = visible
+            if visible { v.isHidden = false }
+        }
+        if animated {
+            UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction], animations: changes, completion: completion)
+        } else {
+            changes()
+            completion(true)
+        }
+        scheduleControlsAutoHide()
+    }
+
+    private func scheduleControlsAutoHide() {
+        hideControlsWorkItem?.cancel()
+        hideControlsWorkItem = nil
+        // 播放中且无拖拽进度条时闲置 3.5s 自动隐藏；暂停/加载/出错时保留控制栏便于操作
+        guard session.controlsVisible, !isDraggingSlider, !didStartCloseSequence, session.phase == .playing else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            guard self.session.controlsVisible, !self.isDraggingSlider, self.session.phase == .playing, !self.didStartCloseSequence else { return }
+            self.setControlsVisible(false, animated: true)
+        }
+        hideControlsWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + controlsAutoHideSeconds, execute: work)
     }
 
     // MARK: - Orientation
@@ -737,16 +794,12 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
                     self.session.notifyState()
                     return
                 }
-                // Update width/height from variant metadata (highest priority for O6 per PRD §8.3)
-                if let w = chosen.width, let h = chosen.height, w > 0, h > 0, self.session.manualOrientation == nil {
+                // 仅更新分辨率展示，不再按宽高比触发自动横竖屏
+                if let w = chosen.width, let h = chosen.height, w > 0, h > 0, self.session.items.indices.contains(self.session.index) {
                     self.session.items[self.session.index].width = w
                     self.session.items[self.session.index].height = h
-                    self.session.firstFrameCorrected = false
-                    self.session.applyAutoOrientation()
-                } else {
-                    // DOM-only size applied earlier -> apply auto orientation now with updated numbers
-                    self.session.applyAutoOrientation()
                 }
+                self.session.notifyState()
                 if let thumb = group.thumbnail, !(self.posterImageView.image != nil) {
                     self.loadPoster(urlString: thumb)
                 }
@@ -844,9 +897,13 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
                 if self.session.phase != .playing { self.session.phase = .loading }
             case .paused:
                 self.session.phase = .paused
+                self.hideControlsWorkItem?.cancel()
+                self.hideControlsWorkItem = nil
                 UIApplication.shared.isIdleTimerDisabled = false
             case .ended:
                 self.session.phase = .paused
+                self.hideControlsWorkItem?.cancel()
+                self.hideControlsWorkItem = nil
                 UIApplication.shared.isIdleTimerDisabled = false
             case .error:
                 self.handlePlaybackError()
@@ -1113,9 +1170,18 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
         }
         showPlayerToast("当前视频正在下载中，可在下载页查看进度")
     }
-    @objc private func orientationTapped() { session.toggleManualOrientation() }
-    @objc private func prevTapped() { session.previousVideo() }
-    @objc private func nextTapped() { session.nextVideo() }
+    @objc private func orientationTapped() {
+        setControlsVisible(true, animated: false)
+        session.toggleManualOrientation()
+    }
+    @objc private func prevTapped() {
+        scheduleControlsAutoHide()
+        session.previousVideo()
+    }
+    @objc private func nextTapped() {
+        scheduleControlsAutoHide()
+        session.nextVideo()
+    }
 
     @objc private func playPauseTapped() {
         if mediaPlayer.isPlaying {
@@ -1137,6 +1203,7 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
         session.rateValue = next
         mediaPlayer.rate = next
         session.notifyState()
+        scheduleControlsAutoHide()
     }
 
     @objc private func muteTapped() {
@@ -1144,6 +1211,7 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
         // MobileVLCKit audio volume via audio property
         mediaPlayer.audio?.isMuted = session.isMuted
         session.notifyState()
+        scheduleControlsAutoHide()
     }
 
     @objc private func sliderTouchDown() {
@@ -1176,9 +1244,10 @@ public final class PlayerViewController: UIViewController, VLCMediaPlayerDelegat
     }
 
     @objc private func singleTap() {
-        // Single tap keeps controls visible (never hides them)
-        session.controlsVisible = true
-        session.notifyState()
+        guard !didStartCloseSequence else { return }
+        // 单击画面切换控制栏显隐：隐藏时单击重新显示并重置自动隐藏倒计时
+        setControlsVisible(!session.controlsVisible, animated: true)
+        DiagnosticsKit.shared.log("player", "单击画面切换控制栏 controlsVisible=\(session.controlsVisible)")
     }
 
     @objc private func doubleTapGesture(_ g: UITapGestureRecognizer) {

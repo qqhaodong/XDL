@@ -63,18 +63,17 @@ final class XMediaDownloaderTests: XCTestCase {
     // MARK: - O6 Orientation Policy
 
     func testOrientationPolicyMatrix() {
-        // Landscape video -> landscape
-        XCTAssertTrue(PlayerOrientationPolicy.decide(manual: nil, width: 1920, height: 1080).landscapeMode)
-        // Portrait video -> portrait
+        // No aspect-ratio auto-landscape anymore: orientation is decided ONLY by the user
+        XCTAssertFalse(PlayerOrientationPolicy.decide(manual: nil, width: 1920, height: 1080).landscapeMode)
         XCTAssertFalse(PlayerOrientationPolicy.decide(manual: nil, width: 1080, height: 1920).landscapeMode)
-        // Square video -> portrait default
         XCTAssertFalse(PlayerOrientationPolicy.decide(manual: nil, width: 720, height: 720).landscapeMode)
-        // Unknown dimensions -> portrait default
         XCTAssertFalse(PlayerOrientationPolicy.decide(manual: nil, width: 0, height: 0).landscapeMode)
-        // Manual override wins
+        // Manual override works regardless of aspect ratio
         XCTAssertTrue(PlayerOrientationPolicy.decide(manual: .landscape, width: 720, height: 1280).landscapeMode)
         XCTAssertFalse(PlayerOrientationPolicy.decide(manual: .portrait, width: 1920, height: 1080).landscapeMode)
         XCTAssertEqual(PlayerOrientationPolicy.decide(manual: .landscape, width: 1, height: 2).reasonText, "已手动切换方向")
+        // First-frame decoder size correction never auto-rotates
+        XCTAssertFalse(PlayerOrientationPolicy.shouldCorrectOnFirstFrame(firstFrameCorrected: false, oldW: 1080, oldH: 1920, newW: 1920, newH: 1080, manual: nil))
     }
 
     @MainActor
@@ -82,24 +81,24 @@ final class XMediaDownloaderTests: XCTestCase {
         let i1 = PlayerItem(title: "v1", videoIndex: 1, width: 1920, height: 1080, posterUrl: nil, tweetId: "1", tweetUrl: "https://x.com/a/status/1")
         let i2 = PlayerItem(title: "v2", videoIndex: 2, width: 1080, height: 1920, posterUrl: nil, tweetId: "1", tweetUrl: "https://x.com/a/status/1")
         let session = PlayerSession(items: [i1, i2], initialVideoIndex: 1)
-        session.toggleManualOrientation() // Manual switch to portrait on landscape
+        XCTAssertFalse(session.landscapeMode) // Wide video opens in portrait now
+        session.toggleManualOrientation() // Manual switch to landscape (user decides)
         XCTAssertNotNil(session.manualOrientation)
-        XCTAssertFalse(session.landscapeMode)
+        XCTAssertTrue(session.landscapeMode)
 
-        // Switch to next video -> manual override cleared, orientation decided by new size (portrait)
+        // Switch to next video -> user's manual choice is preserved, never driven by video ratio
         session.switchToVideo(at: 1)
-        XCTAssertNil(session.manualOrientation)
-        XCTAssertFalse(session.landscapeMode)
+        XCTAssertEqual(session.manualOrientation, .landscape)
+        XCTAssertTrue(session.landscapeMode)
 
-        // First frame reports landscape shape on estimated portrait? Test one-time correction
+        // Decoder reports landscape shape on portrait video -> must NOT auto-rotate
         let i3 = PlayerItem(title: "v3", videoIndex: 1, width: 1080, height: 1920, posterUrl: nil, tweetId: "1", tweetUrl: "https://x.com/a/status/1")
         let s3 = PlayerSession(items: [i3], initialVideoIndex: 1)
         XCTAssertFalse(s3.landscapeMode)
         s3.onDecoderReportedSize(width: 1920, height: 1080)
-        XCTAssertTrue(s3.landscapeMode) // Corrected once!
-        // Second decoder size report must NOT flip direction again
+        XCTAssertFalse(s3.landscapeMode)
         s3.onDecoderReportedSize(width: 1080, height: 1920)
-        XCTAssertTrue(s3.landscapeMode)
+        XCTAssertFalse(s3.landscapeMode)
 
         // closeOnce idempotency guard flag
         XCTAssertFalse(s3.isClosing)

@@ -77,10 +77,13 @@ final class ZoomImagePageView: UIView, UIScrollViewDelegate {
         }
         scrollView.zoomScale = 1.0
         imageView.transform = .identity
-        imageView.frame = CGRect(x: (w - fitW) / 2, y: (h - fitH) / 2, width: fitW, height: fitH)
+        // Keep zoom view origin at (0, 0); centering is handled solely by contentInset.
+        // Non-zero origin + non-zero contentInset double-offsets the image to the bottom/right.
+        imageView.frame = CGRect(x: 0, y: 0, width: fitW, height: fitH)
         fittedSize = CGSize(width: fitW, height: fitH)
         scrollView.contentSize = CGSize(width: fitW, height: fitH)
         updateContentInsetCentering()
+        scrollView.contentOffset = CGPoint(x: -scrollView.contentInset.left, y: -scrollView.contentInset.top)
     }
 
     func setImage(_ image: UIImage?) {

@@ -21,25 +21,18 @@ public enum PlayerOrientationPolicy {
         return .square
     }
 
+    /// 横竖屏完全由用户决定：不再按视频宽高比自动横屏，未手动指定时一律保持竖屏
     public static func decide(manual: PlayOrientation?, width: Int, height: Int) -> OrientationDecision {
         if let m = manual {
             return OrientationDecision(landscapeMode: (m == .landscape), reasonText: "已手动切换方向")
         }
-        switch shape(w: width, h: height) {
-        case .landscape:
-            return OrientationDecision(landscapeMode: true, reasonText: "宽>高 自动横屏")
-        case .portrait:
-            return OrientationDecision(landscapeMode: false, reasonText: "高>宽 自动竖屏")
-        case .square:
-            return OrientationDecision(landscapeMode: false, reasonText: "宽=高 方形默认竖屏")
-        }
+        return OrientationDecision(landscapeMode: false, reasonText: "默认竖屏 · 可手动切换横屏")
     }
 
+    /// 首帧真实宽高不再触发自动改方向（保留方法签名兼容旧调用，恒为 false）
     public static func shouldCorrectOnFirstFrame(
         firstFrameCorrected: Bool, oldW: Int, oldH: Int, newW: Int, newH: Int, manual: PlayOrientation?
     ) -> Bool {
-        guard newW > 0, newH > 0 else { return false }
-        guard !firstFrameCorrected else { return false }
-        return shape(w: oldW, h: oldH) != shape(w: newW, h: newH)
+        return false
     }
 }
