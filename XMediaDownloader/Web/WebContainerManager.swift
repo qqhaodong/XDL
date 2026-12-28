@@ -243,10 +243,12 @@ public final class WebContainerManager: NSObject, ObservableObject, WKNavigation
         box.webView.allowsBackForwardNavigationGestures = true
         box.webView.backgroundColor = UIColor.systemBackground
         box.webView.isOpaque = true
+#if DEBUG
         if #available(iOS 16.4, *) {
-            // Keep inspectable for personal sideload debugging (allows Safari Web Inspector on both Debug and Ad Hoc Release builds)
+            // Keep Safari Web Inspector available in development builds only.
             box.webView.isInspectable = true
         }
+#endif
 
         boxesByObject[ObjectIdentifier(box.webView)] = box
         if kind == .home { homeBox = box } else { searchBox = box }
@@ -282,10 +284,12 @@ public final class WebContainerManager: NSObject, ObservableObject, WKNavigation
         let box = WebBox(kind: kind, webView: WKWebView(frame: .zero, configuration: config), rootURL: url, bridge: bridge, isResident: false, manager: self)
         bridge?.box = box
         box.webView.allowsBackForwardNavigationGestures = true
+#if DEBUG
         if #available(iOS 16.4, *) {
-            // Keep inspectable for personal sideload debugging (allows Safari Web Inspector on both Debug and Ad Hoc Release builds)
+            // Keep Safari Web Inspector available in development builds only.
             box.webView.isInspectable = true
         }
+#endif
         boxesByObject[ObjectIdentifier(box.webView)] = box
         temporaryBoxes.append(box)
         return box

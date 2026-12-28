@@ -148,7 +148,7 @@ public final class StorageExporter {
                 }
                 guard let localId = assetLocalId else { throw ExportFailure.albumNotFound }
                 // Commit DB transaction FIRST, then remove .part sandbox copy
-                DownloadDB.shared.markCompleted(id: task.id, completedAt: Date(), destType: "iosPhotos", destRef: localId, fileSizeSaved: Int64(pngData.count), finalFileName: newName)
+                try DownloadDB.shared.markCompleted(id: task.id, completedAt: Date(), destType: "iosPhotos", destRef: localId, fileSizeSaved: Int64(pngData.count), finalFileName: newName)
                 DownloadDB.removePartialFile(taskId: task.id)
                 cacheLocalThumbFromAlbum(localId: localId, taskId: task.id)
                 return localId
@@ -159,7 +159,7 @@ public final class StorageExporter {
         guard let localId = assetLocalId else { throw ExportFailure.albumNotFound }
 
         // DB commit -> then remove partial file (red line: DB first!)
-        DownloadDB.shared.markCompleted(id: task.id, completedAt: Date(), destType: "iosPhotos", destRef: localId, fileSizeSaved: fileSize, finalFileName: task.fileName)
+        try DownloadDB.shared.markCompleted(id: task.id, completedAt: Date(), destType: "iosPhotos", destRef: localId, fileSizeSaved: fileSize, finalFileName: task.fileName)
         DownloadDB.removePartialFile(taskId: task.id)
         cacheLocalThumbFromAlbum(localId: localId, taskId: task.id)
         DiagnosticsKit.shared.log("export", "已导出至 x download 相簿: \(task.fileName)")

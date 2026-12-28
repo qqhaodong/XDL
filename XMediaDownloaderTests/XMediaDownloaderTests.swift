@@ -280,6 +280,29 @@ final class XMediaDownloaderTests: XCTestCase {
         XCTAssertNotEqual(v1.dedupeKey, v2.dedupeKey)
     }
 
+    func testMarkCompletedPropagatesDatabaseFailure() throws {
+        let db = makeTempDownloadDB()
+        let item = makeItem(kind: .video, videoIndex: 1)
+        let task = try db.enqueueBatch(items: [item], createdAt: Date(), autoDownload: false, originUserId: "u1").addedTasks[0]
+        try db.db.execScript("""
+            CREATE TRIGGER fail_completed_update
+            BEFORE UPDATE OF status ON download_tasks
+            WHEN NEW.status = 'completed'
+            BEGIN
+                SELECT RAISE(ABORT, 'forced completion update failure');
+            END;
+            """)
+
+        XCTAssertThrowsError(try db.markCompleted(
+            id: task.id,
+            completedAt: Date(),
+            destType: "iosPhotos",
+            destRef: "asset-id",
+            fileSizeSaved: 100
+        ))
+        XCTAssertEqual(db.fetch(id: task.id)?.status, .paused)
+    }
+
     func testDownloadDBSchemaHas34Columns() {
         let db = makeTempDownloadDB()
         let cols = (try? db.db.query("PRAGMA table_info(download_tasks)") { Int(SQLiteDatabase.int64($0, 0)) }) ?? []

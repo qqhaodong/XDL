@@ -402,7 +402,7 @@ public final class DownloadScheduler: ObservableObject {
 
         func finishLoopCleanup() {
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, self.cancelTokens[taskId] === token else { return }
                 self.activeLoops.remove(taskId)
                 self.cancelTokens.removeValue(forKey: taskId)
                 self.speeds.removeValue(forKey: taskId)
@@ -473,10 +473,7 @@ public final class DownloadScheduler: ObservableObject {
                 return // Loop ends here whether export succeeded or went pendingAuth (both stop network)
 
             case .cancelledByPause:
-                // Status already set by pause() caller — never report download failure
-                if let fresh = DownloadDB.shared.fetch(id: taskId), fresh.status != .paused {
-                    DownloadDB.shared.updateStatus(id: taskId, status: .paused, pauseReason: .user)
-                }
+                // Pause/resume may have started a newer loop for this id. Leave its DB state alone.
                 return
 
             case .needUrlRefresh:

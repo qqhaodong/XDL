@@ -2,7 +2,7 @@
 
 ![iOS](https://img.shields.io/badge/iOS-16.0%2B-blue) ![Xcode](https://img.shields.io/badge/Xcode-Swift5%20%2B%20SwiftUI-orange) ![Player](https://img.shields.io/badge/播放器-MobileVLCKit-purple)
 
-本分支为 **iOS 端独立工程分支**，分支根目录就是完整的 Xcode 工程（`XMediaDownloader.xcodeproj`），克隆拉取 LFS 后可直接用 Xcode 打开构建。
+本分支为 **iOS 端独立工程分支**，分支根目录就是完整的 Xcode 工程（`XMediaDownloader.xcodeproj`）。当前版本为 **1.1.0**，克隆并拉取 LFS 后可直接用 Xcode 打开构建。
 
 ## 分支导航
 - 全量研发资料与双端总览：[`main` 主分支](https://github.com/qqhaodong/XDL/tree/main)
@@ -24,13 +24,13 @@
 - **解析引擎内置**：`ParseEngine` 原生直连公开解析站 `twittervideodownloader.com` 三步解析 MP4 直链，无需后台服务器与 API Key；Cookie 只在 WebView 与 X 官方域流转，绝不外发解析站。
 - **原生播放器**：
   - `MobileVLCKit` 解码播放（非网页 `<video>`），`PlayerPresenter` 对前台 keyWindow 顶层 VC 执行 `.fullScreen` 模态展示。
-  - 宽屏视频自动横屏（`UISupportedInterfaceOrientations` 支持横屏 + `requestGeometryUpdate` 旋转窗口 + `PlayerOrientationGate` 门禁），点关闭恢复竖屏。
-  - 控制栏（顶栏、底栏、`✕` 关闭）**永不自动隐藏**，单击也不隐藏。
+  - 默认竖屏，手动切换横竖屏；播放中控制栏 3.5 秒自动隐藏，单击画面切换显隐。
   - 蓝色 **`↓ 下载`** 按钮下载当前播放视频，立即入队下载并用播放器内 Toast 提示，不打断播放；另有左边缘滑动返回兜底。
 - **下载与队列**：
   - D6 默认 `autoDownload = false`（入队暂停），再点同一推文按钮立即恢复同推文暂停任务。
   - Range 断点续传（服务端返回 200 忽略 Range 自动重下并记录日志）、直链 403 刷新重试、暂停/恢复/导出到系统相册。
   - 点击下载弹出解析锁与 HUD/Toast 反馈，解析锁防按钮虚拟列表复用卡灰（自动清理全部锁标记）。
+- **v1.1.0 修复**：暂停后立即恢复不会被旧下载循环覆盖；相册导出完成后若 SQLite 更新失败，会保留沙箱文件供重试；生产 Release 关闭 WKWebView Inspector。
 - **本地快照**：支持 `api.x.com/graphql/<id>/<op>` 与 `/i/api/graphql/...` 录制，冷启动首屏拦截 GraphQL 从本地快照回放（0 网络首页刷新），手动刷新走真实网络。
 
 ## 目录结构（分支根目录即工程）
@@ -47,7 +47,7 @@
 │   ├── Persistence/              # SQLite 封装、设置存储、会话状态存储
 │   ├── Features/                 # 首页/搜索/下载/设置界面与路由协调 RouterCoordinator
 │   └── Resources/                # WebScripts 注入脚本、DDL 与资源
-├── XMediaDownloaderTests/        # XCTest 单元与运行时集成测试（20 项）
+├── XMediaDownloaderTests/        # XCTest 单元与运行时集成测试（21 项）
 ├── Vendor/                       # MobileVLCKit.xcframework（框架二进制走 Git LFS，已剔除 dSYMs）
 ├── shared/                       # 双端共享 Web 脚本源码、SQLite DDL 与规范文档
 └── docs/                         # 演示封面与干净真机验证截图
@@ -77,7 +77,7 @@ open XMediaDownloader.xcodeproj
 ### 3. 侧载安装到自己的 iPhone
 Release 中只保留 **未签名 iOS 客户端** 与 **未签名鸿蒙客户端**：
 
-- 下载 [`XMediaDownloader-iOS16-unsigned-latest.ipa`](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/XMediaDownloader-iOS16-unsigned-latest.ipa)（已彻底去除签名与描述文件），用你的签名工具（AltStore、Sideloadly、全能签、轻松签）配合你自己的 Apple 开发者证书签名安装。
+- 下载 [`XMediaDownloader-iOS16-unsigned-latest.ipa`](https://github.com/qqhaodong/XDL/releases/download/v1.1.0/XMediaDownloader-iOS16-unsigned-latest.ipa)（已彻底去除签名与描述文件），用你的签名工具（AltStore、Sideloadly、全能签、轻松签）配合你自己的 Apple 开发者证书签名安装。
 - 也可以用主分支 `04-源码工程/x-media-downloader/scripts/build_adhoc_ipa.py` 配合你自己的 `.p12` 与 `.mobileprovision` 编译重签。
 
 ## 安全与第三方许可

@@ -249,18 +249,22 @@ public final class DownloadDB {
         try? db.run("UPDATE download_tasks SET remote_url=? WHERE id=?", bindings: [remoteUrl, id])
     }
 
-    public func markCompleted(id: String, completedAt: Date, destType: String, destRef: String, fileSizeSaved: Int64, finalFileName: String? = nil) {
+    public func markCompleted(id: String, completedAt: Date, destType: String, destRef: String, fileSizeSaved: Int64, finalFileName: String? = nil) throws {
         let ms = Int64(completedAt.timeIntervalSince1970 * 1000)
+        let changedRows: Int
         if let fn = finalFileName {
-            try? db.run("""
+            changedRows = try db.run("""
                 UPDATE download_tasks SET status='completed', pause_reason=NULL, error_code=NULL, error_message=NULL,
                 pending_save=0, completed_at=?, dest_type=?, dest_ref=?, file_size_saved=?, file_name=?, downloaded_bytes=? WHERE id=?
                 """, bindings: [ms, destType, destRef, fileSizeSaved, fn, fileSizeSaved, id])
         } else {
-            try? db.run("""
+            changedRows = try db.run("""
                 UPDATE download_tasks SET status='completed', pause_reason=NULL, error_code=NULL, error_message=NULL,
                 pending_save=0, completed_at=?, dest_type=?, dest_ref=?, file_size_saved=?, downloaded_bytes=? WHERE id=?
                 """, bindings: [ms, destType, destRef, fileSizeSaved, fileSizeSaved, id])
+        }
+        guard changedRows == 1 else {
+            throw DBError.execFailed("无法更新下载完成状态：任务记录不存在")
         }
     }
 
