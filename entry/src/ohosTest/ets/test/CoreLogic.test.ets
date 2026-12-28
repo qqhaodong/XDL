@@ -60,6 +60,14 @@ export default function coreLogicTest() {
       expect(TweetUrlNormalizer.isAllowedShortLink('https://t.co/AbCdEf')).assertTrue();
       expect(TweetUrlNormalizer.isTrustedXHost('x.com.evil.com')).assertFalse();
       expect(TweetUrlNormalizer.isTrustedXHost('notx.com')).assertFalse();
+      const userInfoSpoof = 'https://x.com:443@evil.example/i/status/123';
+      expect(TweetUrlNormalizer.extractHost(userInfoSpoof)).assertEqual('evil.example');
+      expect(BridgeGateway.isAllowedOrigin(userInfoSpoof)).assertFalse();
+      expect(TweetUrlNormalizer.isTrustedXHost(TweetUrlNormalizer.extractHost('https://X.COM:443/home'))).assertTrue();
+      expect(TweetUrlNormalizer.isTrustedXHost(TweetUrlNormalizer.extractHost('https://x.com.evil.example/home'))).assertFalse();
+      expect(TweetUrlNormalizer.extractHost('file:///x.com/home')).assertEqual('');
+      expect(TweetUrlNormalizer.isSameHttpOrigin('https://x.com/home', 'https://x.com:443/search')).assertTrue();
+      expect(TweetUrlNormalizer.isSameHttpOrigin('https://x.com/home', 'https://www.x.com/search')).assertFalse();
       let threw = false;
       try {
         TweetUrlNormalizer.normalize('https://x.com.evil.com/a/status/123');
@@ -67,12 +75,24 @@ export default function coreLogicTest() {
         threw = true;
       }
       expect(threw).assertTrue();
+
+      let spoofedTweetThrew = false;
+      try {
+        TweetUrlNormalizer.normalize(userInfoSpoof);
+      } catch (e) {
+        spoofedTweetThrew = true;
+      }
+      expect(spoofedTweetThrew).assertTrue();
     });
 
     it('RangeSupport_206UsesContentRangeDenominatorAnd200Truncates', 0, () => {
       const plan206 = RangeSupport.makePlan(206, 1024, '2048', 'bytes 1024-3071/10485760');
       expect(plan206.totalBytes).assertEqual(10485760); // Denominator, NOT Content-Length=2048
       expect(plan206.writeOffset).assertEqual(1024);
+
+      const unknownTotal = RangeSupport.makePlan(206, 0, '2097152', 'bytes 0-2097151/*');
+      expect(unknownTotal.totalBytes).assertEqual(-1); // A chunk boundary is not the total file length
+      expect(RangeSupport.parseUnsatisfiedContentRangeTotal('bytes */4194304')).assertEqual(4194304);
 
       const plan200 = RangeSupport.makePlan(200, 99999, '5000', undefined);
       expect(plan200.writeOffset).assertEqual(0);

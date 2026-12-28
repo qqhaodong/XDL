@@ -365,6 +365,10 @@ export class DownloadDao {
           [completedAtMs, destType, destRef, fileSizeSaved, fileSizeSaved, id]
         );
       }
+      const persisted = this.fetchById(id);
+      if (persisted === undefined || persisted.status !== TaskStatus.Completed) {
+        throw new Error('无法更新下载完成状态：任务记录不存在');
+      }
     });
   }
 

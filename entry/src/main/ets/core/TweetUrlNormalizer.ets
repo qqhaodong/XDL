@@ -1,4 +1,5 @@
 import { ParseError } from './Models';
+import { url } from '@kit.ArkTS';
 
 export class TweetUrlNormalizer {
   private static allowedHosts: string[] = [
@@ -10,23 +11,16 @@ export class TweetUrlNormalizer {
   static normalize(raw: string): string[] {
     let s = (raw || '').trim();
     if (s.length === 0) throw new ParseError('invalid_url', '推文链接不能为空');
-    if (s.indexOf('://') < 0) s = 'https://' + s;
+    const parsed = TweetUrlNormalizer.parseHttpUrl(s);
+    if (parsed === undefined) throw new ParseError('invalid_url', '推文链接格式无效');
 
-    const withoutScheme = s.substring(s.indexOf('://') + 3);
-    const hostEnd = withoutScheme.indexOf('/');
-    const hostPart = (hostEnd >= 0 ? withoutScheme.substring(0, hostEnd) : withoutScheme).toLowerCase();
-    const host = hostPart.split(':')[0];
+    const host = parsed.hostname.toLowerCase();
     if (host === 't.co') throw new ParseError('invalid_url', 't.co 短链需先展开后再规范化');
     if (TweetUrlNormalizer.allowedHosts.indexOf(host) < 0) {
       throw new ParseError('invalid_url', `不支持的链接域名: ${host || '(空)'}`);
     }
 
-    let path = hostEnd >= 0 ? withoutScheme.substring(hostEnd) : '/';
-    const qIdx = path.indexOf('?');
-    if (qIdx >= 0) path = path.substring(0, qIdx);
-    const hIdx = path.indexOf('#');
-    if (hIdx >= 0) path = path.substring(0, hIdx);
-
+    const path = parsed.pathname;
     const m = /^\/(?:i\/web\/|([A-Za-z0-9_]{1,30})\/)?(?:status|statuses)\/(\d{1,25})(?:\/|$)/.exec(path);
     if (!m || m.length < 3) {
       throw new ParseError('invalid_url', '无法从链接中识别推文 ID，格式应类似 https://x.com/<用户名>/status/<ID>');
@@ -37,12 +31,8 @@ export class TweetUrlNormalizer {
   }
 
   static isAllowedShortLink(raw: string): boolean {
-    let s = (raw || '').trim();
-    if (s.indexOf('://') < 0) s = 'https://' + s;
-    const w = s.substring(s.indexOf('://') + 3);
-    const slash = w.indexOf('/');
-    const host = (slash >= 0 ? w.substring(0, slash) : w).toLowerCase();
-    return host === 't.co';
+    const parsed = TweetUrlNormalizer.parseHttpUrl(raw);
+    return parsed !== undefined && parsed.hostname.toLowerCase() === 't.co';
   }
 
   static isTrustedXHost(host: string): boolean {
@@ -51,25 +41,36 @@ export class TweetUrlNormalizer {
   }
 
   static extractHost(urlStr: string): string {
-    const s = (urlStr || '').trim();
-    const idx = s.indexOf('://');
-    if (idx < 0) return '';
-    const rest = s.substring(idx + 3);
-    const end = rest.indexOf('/');
-    const hp = (end >= 0 ? rest.substring(0, end) : rest).toLowerCase();
-    return hp.split(':')[0];
+    const parsed = TweetUrlNormalizer.parseHttpUrl(urlStr);
+    return parsed === undefined ? '' : parsed.hostname.toLowerCase();
   }
 
   static extractPath(urlStr: string): string {
-    const s = (urlStr || '').trim();
-    const idx = s.indexOf('://');
-    if (idx < 0) return '/';
-    const rest = s.substring(idx + 3);
-    const start = rest.indexOf('/');
-    if (start < 0) return '/';
-    let p = rest.substring(start);
-    const q = p.indexOf('?');
-    if (q >= 0) p = p.substring(0, q);
-    return p;
+    const parsed = TweetUrlNormalizer.parseHttpUrl(urlStr);
+    return parsed === undefined ? '/' : parsed.pathname;
+  }
+
+  static isSameHttpOrigin(a: string, b: string): boolean {
+    const parsedA = TweetUrlNormalizer.parseHttpUrl(a);
+    const parsedB = TweetUrlNormalizer.parseHttpUrl(b);
+    if (parsedA === undefined || parsedB === undefined ||
+      parsedA.protocol !== parsedB.protocol || parsedA.hostname !== parsedB.hostname) return false;
+    const defaultPort = parsedA.protocol === 'https:' ? '443' : '80';
+    const portA = parsedA.port.length > 0 ? parsedA.port : defaultPort;
+    const portB = parsedB.port.length > 0 ? parsedB.port : defaultPort;
+    return portA === portB;
+  }
+
+  private static parseHttpUrl(raw: string): url.URL | undefined {
+    let s = (raw || '').trim();
+    if (s.length === 0) return undefined;
+    if (s.indexOf('://') < 0) s = 'https://' + s;
+    try {
+      const parsed = url.URL.parseURL(s);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
+      return parsed;
+    } catch (e) {
+      return undefined;
+    }
   }
 }

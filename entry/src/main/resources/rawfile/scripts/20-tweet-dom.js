@@ -125,7 +125,7 @@ function isValidTweetImage(img) {
 }
 
 window.__XDL__ = window.__XDL__ || {};
-window.__XDL__.version = '1.0.0';
+window.__XDL__.version = '1.1.0';
 if (typeof extractOwnStatusUrl === 'function') window.__XDL__.extractOwnStatusUrl = extractOwnStatusUrl;
 window.__XDL__.classifyNodeOwnership = classifyNodeOwnership; // 跨 IIFE 也统一从命名空间取
 if (!Object.getOwnPropertyDescriptor(window.__XDL__, 'loginDomainActive')) {

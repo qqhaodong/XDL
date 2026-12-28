@@ -196,33 +196,8 @@ export class XdlBridgeProxy {
     this.controller = controller;
   }
 
-  getDiagnosticsInfo(): string {
-    try {
-      const logs = DiagnosticsKit.shared().recentEntries().slice(-120);
-      const snapRows = SnapshotStore.shared().debugRows();
-      const hasPlayer = BridgeBus.shared().playerActionHandler !== undefined;
-      const tasks = DownloadDao.shared().fetchAll();
-      const byStatus = new Map<string, number>();
-      const recent: string[] = [];
-      for (let i = 0; i < tasks.length; i++) {
-        const s = tasks[i].status;
-        byStatus.set(s, (byStatus.get(s) ?? 0) + 1);
-        if (i < 5) recent.push(`${tasks[i].tweetId.slice(-6)}:${tasks[i].status}:${tasks[i].downloadedBytes}`);
-      }
-      const statusParts: string[] = [];
-      byStatus.forEach((v: number, k: string) => { statusParts.push(`${k}:${v}`); });
-      const swPurge: number = Number((globalThis as ESObject)['__xdlSwPurgeCount'] ?? 0);
-      const urlList: string[] = [];
-      for (let i = 0; i < tasks.length && urlList.length < 10; i++) {
-        if (!tasks[i].isCompleted()) urlList.push(`${tasks[i].id.substring(0, 8)}|${tasks[i].status}|${tasks[i].remoteUrl}`);
-      }
-      return JSON.stringify({ ok: true, logs: logs, snapRows: snapRows, hasPlayerActionHandler: hasPlayer, taskSummary: statusParts.join(','), recentTasks: recent, scheduler: DownloadScheduler.shared().debugState(), swPurgeCount: swPurge, activeUrls: urlList });
-    } catch (e) {
-      return JSON.stringify({ ok: false, error: String(e) });
-    }
-  }
-
   playerAction(action: string): string {
+    if (!this.hasTrustedCallingFrame()) return jsonErr('BRIDGE_FORBIDDEN_ORIGIN', 'Origin not allowed');
     try {
       const uh = BridgeBus.shared().uiActionHandler;
       if (uh !== undefined) {
@@ -238,6 +213,14 @@ export class XdlBridgeProxy {
     }
   }
 
+  private hasTrustedCallingFrame(): boolean {
+    try {
+      return BridgeGateway.isAllowedOrigin(this.controller.getLastJavascriptProxyCallingFrameUrl());
+    } catch (e) {
+      return false;
+    }
+  }
+
   private unlockDownloadButtonsInWeb(): void {
     try {
       const js = `(function(){var bs=document.querySelectorAll('[data-xdl-injected="1"]');for(var i=0;i<bs.length;i++){bs[i].dataset.xdlParsing='0';bs[i].dataset.xdlParseStart='0';bs[i].style.opacity='1';}})();`;
@@ -248,10 +231,10 @@ export class XdlBridgeProxy {
   postMessage(rawJson: string): string {
     let methodForCatch = '';
     try {
-      // Defense 1: native frame URL origin (never JS-reported `origin`)
-      const curUrl = this.controller.getUrl();
-      if (!BridgeGateway.isAllowedOrigin(curUrl)) {
-        DiagnosticsKit.shared().log('bridge', `拦截非可信来源调用 url=${curUrl}`);
+      // Validate the actual calling frame, which may differ from the main document URL.
+      const callingFrameUrl = this.controller.getLastJavascriptProxyCallingFrameUrl();
+      if (!BridgeGateway.isAllowedOrigin(callingFrameUrl)) {
+        DiagnosticsKit.shared().log('bridge', `拦截非可信来源调用 url=${callingFrameUrl}`);
         return jsonErr('BRIDGE_FORBIDDEN_ORIGIN', 'Origin not allowed');
       }
 
@@ -265,7 +248,7 @@ export class XdlBridgeProxy {
       methodForCatch = method;
       const p: BridgeParams = env.params ?? {};
       if (method.indexOf('media.') === 0) {
-        DiagnosticsKit.shared().log('bridge', `收到桥调用 ${method} url=${curUrl.substring(0, 70)}`);
+        DiagnosticsKit.shared().log('bridge', `收到桥调用 ${method}`);
       }
 
       // P-05 login container only allows nav.* methods

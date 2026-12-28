@@ -2,7 +2,7 @@
 
 ![HarmonyOS](https://img.shields.io/badge/HarmonyOS%20NEXT-API%2012%2B-red) ![ArkTS](https://img.shields.io/badge/语言-ArkTS%20Stage-orange) ![Tested](https://img.shields.io/badge/真机验证-HarmonyOS%207%20%2F%20API%2026-brightgreen)
 
-本分支为 **HarmonyOS 端独立工程分支**，分支根目录就是完整的 DevEco Studio 工程（`oh-package.json5`、`build-profile.json5`、`entry/`、`AppScope/`），工程资源 `rawfile/scripts/` 已内置最新 Web 注入脚本，拉取即可用 DevEco Studio 同步编译。
+本分支为 **HarmonyOS 端独立工程分支**，分支根目录就是完整的 DevEco Studio 工程（`oh-package.json5`、`build-profile.json5`、`entry/`、`AppScope/`）。当前版本为 **1.1.0**，工程资源 `rawfile/scripts/` 已内置最新 Web 注入脚本，拉取即可用 DevEco Studio 同步编译。
 
 ## 分支导航
 - 全量研发资料与双端总览：[`main` 主分支](https://github.com/qqhaodong/XDL/tree/main)
@@ -23,7 +23,7 @@
 - **内置进程内解析**：`ParseEngine` 原生直连公开解析站三步解析获取高清 MP4 与图片直链；无自建后台、无 API Key；Cookie 绝不发给解析站。
 - **原生第三方播放器**：`@seagazer/ccplayer` + `@ohos/ijkplayer`（`XComponent` 原生渲染面）：
   - Iconfont 左箭头矢量返回按钮、蓝色 `↓ 下载` 按钮下载当前视频（不打断播放、内部气泡提示）；
-  - 宽屏自动横屏，控制栏（顶栏、底栏）**永不自动隐藏**；底栏无白边贴底；
+  - 默认竖屏并由用户手动切换方向；播放中控制栏 3.5 秒自动隐藏，单击画面切换显隐；底栏无白边贴底；
   - 防弹关闭流程（幂等标记 + 30/200/600ms 多重兜底移除定时器 + 独立异常隔离），关闭后恢复竖屏。
 - **下载队列、HUD 与列表**：
   - 点击下载弹出非阻塞 **HUD 加载浮层**（内外两层 `hitTestBehavior(HitTestMode.None)`），入队即消失、超时自动消失（含 12s 硬超时兜底），随后弹出与 iOS 一致的提示：`已加入队列（暂停中），可在下载页手动开始`（带 `去下载`）。
@@ -31,6 +31,7 @@
   - 下载引擎采用 **2MiB Range 分块 `http.request` 写盘**（每次请求独立 `HttpRequest` 符合官方契约），配合 `total_bytes` 非负不回退更新与 15 秒孤儿任务自愈看门狗；分块超时采用 `2s/4s/8s/15s` 递进退避重连并显示「重连等待中…」。
   - 「正在下载 / 已下载」分段使用 `@State` 快照驱动（`segUi`/`activeListUi`/`completedListUi`），列表切换互不混合；底部 Tab 角标与列表数量读同一快照严格一致；卡片每 0.5s 刷新字节和实时速度。
   - 数据库状态写采用同步 `executeSync` 后立即同步可读，彻底解决「异步写未落库、同步读读到旧状态导致任务卡 `queued:0`」的竞态。
+- **安全与续传修复**：桥接来源使用 ArkWeb 实际调用帧 URL 校验，URL authority 由标准 URL 解析，外站与跨源弹窗不会获得业务桥接权限；生产构建关闭 Web Inspector，网页桥接不暴露诊断日志与签名下载直链。Range 分块正确处理未知总长度和服务器忽略 Range 的 200 响应。
 - **本地快照冷启动回放**：
   - 覆盖 `HomeTimeline`、新版 Explore 的 `genericTimelineQuery` / `explorePageQuery` 及 `api.x.com/graphql/` 路径。
   - 冷启动在 `EntryAbility.onCreate`（Web 组件绑定前）清理沙箱内历史 `Service Worker` 目录并拒绝后续 `register`（保留真实非空 `navigator.serviceWorker` 容器），防止旧 `sw.js` 劫持导航导致文档开始脚本不注入。
@@ -55,7 +56,7 @@
 │       │   ├── download/      # DownloadScheduler、TransferEngine（Range 分块）、StorageExporter
 │       │   ├── persistence/   # RdbDatabase（同步读写一致）、DownloadDao、SettingsStore、Cookie 加密分片库
 │       │   ├── snapshot/      # SnapshotStore（RDB 索引 + 分片文件 + LRU）
-│       │   ├── web/           # WebHost、BridgeGateway（参数校验、日志诊断 getDiagnosticsInfo）、ScriptLoader
+│       │   ├── web/           # WebHost、BridgeGateway（调用帧 Origin 校验与参数校验）、ScriptLoader
 │       │   └── diagnostics/   # DiagnosticsKit 诊断日志
 │       └── resources/
 │           ├── base/media/    # Iconfont 矢量 SVG 图标（tab_* 与 player_back）
@@ -69,7 +70,7 @@
 
 ## 未签名鸿蒙客户端下载
 
-可直接从 Release 下载未签名 HAP（用你自己的调试证书签名后安装）：[`XMediaDownloader-HarmonyOS-unsigned-latest.hap`](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/XMediaDownloader-HarmonyOS-unsigned-latest.hap)。Release 中只保留未签名 iOS 与未签名鸿蒙客户端。
+可直接从 Release 下载未签名 HAP（用你自己的调试证书签名后安装）：[`XMediaDownloader-HarmonyOS-unsigned-latest.hap`](https://github.com/qqhaodong/XDL/releases/download/v1.1.0/XMediaDownloader-HarmonyOS-unsigned-latest.hap)。Release 中只保留未签名 iOS 与未签名鸿蒙客户端。
 
 ## 构建与侧载安装
 
@@ -98,9 +99,9 @@ hdc install -r entry/build/default/outputs/default/<你的已签名hap>.hap
 
 > 包名说明：`AppScope/app.json5` 中默认 `bundleName` 为 `com.personal.xdlbrowser`。本测试包使用为此包名单独申请的调试 Profile 侧载，不占用、不覆盖手机其他应用的数据；若在你自己的华为设备上侧载，请用你自己的开发者账号为该 bundleName 生成调试描述文件并在 DevEco 中签名。
 
-## 调试与诊断通道
-- `EntryAbility` 中已开启 `webview.WebviewController.setWebDebuggingAccess(true)`。
-- 桥接层额外提供 `window.xdlBridge.getDiagnosticsInfo()`（返回最近 120 条内存诊断日志、快照索引行、下载任务状态与调度器循环统计）供自动化真机排查使用；正式使用时可在生产构建中按需要关闭或隐藏调试方法。
+## 调试与诊断
+- 生产构建关闭 ArkWeb 远程调试，网页 JS bridge 不再暴露诊断日志或活动下载直链。
+- 诊断日志仍可通过 App 内诊断页面导出。
 
 ## 隐私与第三方声明
 - 本工程不搭建、不连接任何自建后台；X 会话 Cookie 仅保存在 WebView 与加密存储中，不发送给解析站与 CDN。

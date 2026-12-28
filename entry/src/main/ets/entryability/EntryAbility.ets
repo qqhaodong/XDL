@@ -50,12 +50,6 @@ function scanAndPurgeSwDirs(dirPath: string, depth: number, counter: number[]): 
 export default class EntryAbility extends UIAbility {
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(0x0001, 'XDL', 'EntryAbility onCreate (HarmonyOS API 12)');
-    try {
-      webview.WebviewController.setWebDebuggingAccess(true);
-    } catch (e) {
-      hilog.warn(0x0001, 'XDL', 'setWebDebuggingAccess failed');
-    }
-
     // Purge persisted legacy sw.js registrations from sandbox BEFORE any WebView binds.
     // Why not enableAdvancedSecurityMode({disableServiceWorker:true}): that makes navigator.serviceWorker === null,
     // and ArkWeb document-start scripts race behind X's startup.js which crashes on e.controller when e is null.

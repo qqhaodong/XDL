@@ -461,9 +461,18 @@ export class DownloadScheduler {
           const outcome: TransferOutcome = await worker.run();
           this.workers.delete(id);
 
-          // Check manual pause requested by user (pause() already wrote Paused status)
+          // A resume can arrive while the cancelled request is unwinding. Restart from the saved .part offset.
           const afterPause = DownloadDao.shared().fetchById(id);
-          if (outcome.kind === WorkerOutcomeKind.CancelledByPause || (afterPause !== undefined && afterPause.status === TaskStatus.Paused && afterPause.pauseReason === PauseReason.User)) {
+          if (outcome.kind === WorkerOutcomeKind.CancelledByPause) {
+            if (afterPause !== undefined && (afterPause.status === TaskStatus.Queued || afterPause.status === TaskStatus.Downloading)) {
+              this.pauseRequestedIds.delete(id);
+              continue;
+            }
+            this.pauseRequestedIds.delete(id);
+            keepLooping = false;
+            break;
+          }
+          if (afterPause !== undefined && afterPause.status === TaskStatus.Paused && afterPause.pauseReason === PauseReason.User) {
             const reason = afterPause !== undefined && afterPause.pauseReason !== undefined ? afterPause.pauseReason : PauseReason.User;
             DownloadDao.shared().updateStatus(id, TaskStatus.Paused, reason, undefined, undefined, afterPause?.pendingSave ?? false);
             keepLooping = false;

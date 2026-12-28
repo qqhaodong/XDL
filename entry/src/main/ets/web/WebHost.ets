@@ -283,7 +283,7 @@ function handleWebLoadIntercept(slot: WebSlot, event: OnLoadInterceptEvent): boo
 function handleWebWindowNew(slot: WebSlot, event: OnWindowNewEvent): void {
   const target = event.targetUrl ?? '';
   const host = TweetUrlNormalizer.extractHost(target);
-  if (TweetUrlNormalizer.isTrustedXHost(host)) {
+  if (TweetUrlNormalizer.isTrustedXHost(host) && TweetUrlNormalizer.isSameHttpOrigin(target, slot.currentUrl)) {
     // Open target=_blank X links inside current WebView so history/back works naturally
     try { slot.controller.loadUrl(target); } catch (e) {}
   } else if (target.length > 0) {
@@ -381,7 +381,6 @@ export struct BusinessWebHost {
   private startScript: string = '';
 
   aboutToAppear(): void {
-    try { webview.WebviewController.setWebDebuggingAccess(true); } catch (e) {}
     this.slot = WebRegistry.shared().getOrCreate(this.slotKey, this.kind);
     if (this.slot.contextKey.length === 0) this.slot.contextKey = this.contextKey;
     // Fixed immutable src per component mount: tab switches / parent re-renders NEVER cause loadUrl reload.
@@ -414,11 +413,8 @@ export struct BusinessWebHost {
       .javaScriptProxy({
         object: this.slot.proxy,
         name: AppConstants.bridgeHandlerName,
-        methodList: ['postMessage', 'getDiagnosticsInfo', 'playerAction'],
+        methodList: ['postMessage', 'playerAction'],
         controller: this.slot.controller
-      })
-      .onControllerAttached(() => {
-        try { webview.WebviewController.setWebDebuggingAccess(true); } catch (e) {}
       })
       .onLoadIntercept((event: OnLoadInterceptEvent) => {
         return handleWebLoadIntercept(this.slot, event);

@@ -34,6 +34,13 @@ export class RangeSupport {
     return { start: start, end: end, total: total };
   }
 
+  static parseUnsatisfiedContentRangeTotal(header: string | undefined): number | undefined {
+    if (!header) return undefined;
+    const m = /^bytes\s+\*\/(\d+)$/i.exec(header.trim());
+    if (!m) return undefined;
+    return parseInt(m[1], 10);
+  }
+
   static makePlan(statusCode: number, localBytes: number, contentLength: string | undefined, contentRange: string | undefined): TransferPlan {
     if (statusCode === 206) {
       const cr = RangeSupport.parseContentRange(contentRange);
@@ -43,8 +50,6 @@ export class RangeSupport {
       let total = -1;
       if (cr.total !== undefined && cr.total > 0) {
         total = cr.total; // Denominator, NEVER Content-Length chunk length!
-      } else {
-        total = cr.end + 1;
       }
       return new TransferPlan(PlanAction.Append, localBytes, total, '206 断点续传');
     }

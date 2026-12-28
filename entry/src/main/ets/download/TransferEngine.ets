@@ -167,10 +167,6 @@ export class TransferWorker {
   }
 
   private ensureFileOpen(status: number, curOffset: number): boolean {
-    if (this.fileOpened) {
-      if (status !== 206 && status !== 200) return false;
-      return true;
-    }
     const contentLength = headerString(this.respHeader, 'content-length');
     const contentRange = headerString(this.respHeader, 'content-range');
     let plan: TransferPlan;
@@ -187,7 +183,19 @@ export class TransferWorker {
     const partDir = DownloadDao.shared().partialDir();
     try { if (!fileIo.accessSync(partDir)) fileIo.mkdirSync(partDir, true); } catch (e) {}
     try {
-      if (plan.action === PlanAction.OverwriteTruncate || curOffset === 0) {
+      if (plan.action === PlanAction.Append) {
+        if (this.fd < 0) {
+          const f = fileIo.openSync(this.partPath, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE);
+          this.fd = f.fd;
+          this.writeOffset = plan.writeOffset;
+          fileIo.lseek(this.fd, this.writeOffset);
+        }
+        this.fileOpened = true;
+        this.plan = plan;
+        return true;
+      }
+      if (this.fd >= 0) this.closeFd();
+      if (plan.action === PlanAction.OverwriteTruncate) {
         if (plan.action === PlanAction.OverwriteTruncate && curOffset > 0) {
           DiagnosticsKit.shared().log('download', `服务端返回 200 忽略 Range，已清空重下 task=${this.taskId.substring(0, 8)}`);
         }
@@ -195,10 +203,6 @@ export class TransferWorker {
         this.fd = f.fd;
         fileIo.truncateSync(this.fd, 0);
         this.writeOffset = 0;
-      } else {
-        const f = fileIo.openSync(this.partPath, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE);
-        this.fd = f.fd;
-        this.writeOffset = plan.writeOffset;
       }
       fileIo.lseek(this.fd, this.writeOffset);
       this.plan = plan;
@@ -328,6 +332,15 @@ export class TransferWorker {
 
           const status = Number(resp.responseCode);
           this.respHeader = resp.header;
+          if (status === 416 && this.plan.totalBytes <= 0) {
+            const total = RangeSupport.parseUnsatisfiedContentRangeTotal(headerString(resp.header, 'content-range'));
+            if (total !== undefined && total === start) {
+              this.writeOffset = start;
+              this.plan = new TransferPlan(PlanAction.Append, start, total, '416 确认未知总长度下载完成');
+              this.finishSuccess();
+              return;
+            }
+          }
           if (status === 403) {
             this.closeFd();
             if (this.imageFallbackList.length > 1 && this.imageTierIndex < this.imageFallbackList.length - 1) {
