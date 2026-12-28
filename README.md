@@ -17,7 +17,7 @@
 
 <video src="https://raw.githubusercontent.com/qqhaodong/XDL/main/03-%E6%96%B9%E6%A1%88%E6%B1%87%E6%8A%A5%E4%B8%8E%E6%BC%94%E7%A4%BA/X%E5%AA%92%E4%BD%93%E6%B5%8F%E8%A7%88%E5%99%A8%E4%B8%8E%E4%B8%8B%E8%BD%BD%E5%99%A8-%E8%AE%B2%E8%A7%A3%E8%A7%86%E9%A2%91.mp4" controls width="800"></video>
 
-[![完整项目讲解视频封面](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/overview-cover.jpg)](https://github.com/qqhaodong/XDL/blob/main/03-方案汇报与演示/X媒体浏览器与下载器-讲解视频.mp4)
+[![完整项目讲解视频封面](https://raw.githubusercontent.com/qqhaodong/XDL/main/docs/videos/overview-cover.jpg)](https://github.com/qqhaodong/XDL/blob/main/03-方案汇报与演示/X媒体浏览器与下载器-讲解视频.mp4)
 
 > 若播放器未自动显示，点击上方封面图或 [直接打开/下载完整讲解视频](https://github.com/qqhaodong/XDL/blob/main/03-方案汇报与演示/X媒体浏览器与下载器-讲解视频.mp4)。
 
@@ -51,13 +51,13 @@
 
 ## 📦 安装包直接下载（GitHub Releases）
 
-安装包与封面图托管在（讲解与演示视频直接存放在各分支内） **[GitHub Release v1.0.0](https://github.com/qqhaodong/XDL/releases/tag/v1.0.0)**（仓库主分支 `05-安装包与发布产物/` 中提供索引说明）：
+发布页托管在 **[GitHub Release v1.0.0](https://github.com/qqhaodong/XDL/releases/tag/v1.0.0)**，只保留 **未签名的 iOS 客户端和未签名的鸿蒙客户端** 两个安装包，任何人都可以用自己的证书签名后安装：
 
-| 文件 | 类型 | 适用范围 |
+| 文件 | 类型 | 说明 |
 | --- | --- | --- |
-| [`XMediaDownloader-iOS16-unsigned-latest.ipa`](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/XMediaDownloader-iOS16-unsigned-latest.ipa) | **纯无签名 IPA**（已剥离主程序与 `MobileVLCKit` 内嵌签名、无描述文件） | 任何人用全能签/轻松签/AltStore/Sideloadly 等自行签名安装（推荐） |
-| [`XMediaDownloader-iOS16-AdHoc-signed.ipa`](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/XMediaDownloader-iOS16-AdHoc-signed.ipa) | 已签 Ad Hoc IPA | 仅可安装在已加入描述文件的指定 iPhone UDID 上（证书有效期至 2027-11） |
-| HarmonyOS 侧载包（调试签名） | 已在指定华为测试机通过 `hdc install -r` 直接侧载完成 | 因调试签名仅绑定测试机 UDID，他人下载也无法安装；其他设备请切到 [`harmony` 分支](https://github.com/qqhaodong/XDL/tree/harmony) 用 DevEco Studio 自行签名构建 |
+| [`XMediaDownloader-iOS16-unsigned-latest.ipa`](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/XMediaDownloader-iOS16-unsigned-latest.ipa) | **未签名 iOS 客户端 IPA**（已剥离主程序与 `MobileVLCKit` 签名、无描述文件） | 适用于 **iOS 16.0+**；用全能签/轻松签/AltStore/Sideloadly 等签名安装 |
+| [`XMediaDownloader-HarmonyOS-unsigned-latest.hap`](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/XMediaDownloader-HarmonyOS-unsigned-latest.hap) | **未签名 HarmonyOS 客户端 HAP**（最新源码构建） | 用 DevEco Studio 配置自己的调试签名后安装，或用 HDC 配合签名工具安装 |
+
 
 ---
 
@@ -192,7 +192,7 @@ XDL/（main 主分支根目录）
    ```
 3. 自行侧载签名：
    - **推荐**：下载 Release 中的 `XMediaDownloader-iOS16-unsigned-latest.ipa`（已彻底去签名与描述文件），用你自己的证书/全能签/Sideloadly 签名安装。
-   - 或使用主分支 `04-源码工程/x-media-downloader/scripts/build_adhoc_ipa.py`（内置隔离临时 Keychain，不污染系统信任库）编译并重签为自己的 Ad Hoc IPA。
+   - 或使用主分支 `04-源码工程/x-media-downloader/scripts/build_adhoc_ipa.py`（内置隔离临时 Keychain，不污染系统信任库）编译并重签为你自己的 Ad Hoc IPA。
 4. 运行单元测试（模拟器 XCTest，20/20 通过）：
    ```bash
    xcodebuild test -project XMediaDownloader.xcodeproj -scheme XMediaDownloader \
