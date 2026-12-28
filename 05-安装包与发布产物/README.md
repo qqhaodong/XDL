@@ -1,6 +1,6 @@
 # 安装包与发布产物
 
-为避免 Git 主分支历史膨胀以及第三方打包二进制附带本机证书私钥材料，**打包好的安装包统一发布在本仓库的 GitHub Releases**，不在 `main` 分支直接存放 IPA/HAP 二进制文件。
+为避免 Git 主分支历史膨胀以及第三方打包二进制附带本机证书私钥材料，**打包好的安装包统一发布在本仓库的 GitHub Releases（演示与讲解视频存放在仓库分支内，不放在 Release 附件中）**，不在 `main` 分支直接存放 IPA/HAP 二进制文件。
 
 ## 最新版本下载（v1.0.0）
 
@@ -11,9 +11,6 @@
 | `XMediaDownloader-iOS16-unsigned-latest.ipa` | **纯无签名 iOS 包**（已去除主程序与 `MobileVLCKit` 签名、移除 `embedded.mobileprovision` 与 `_CodeSignature`），适合任意用户用自有 P12/描述文件或全能签、AltStore 等工具自签安装 |
 | `XMediaDownloader-iOS16-AdHoc-signed.ipa` | 已签名 Ad Hoc 包（`app.purple8165.xigua1981`），仅授权发布时绑定的指定 iPhone UDID |
 | HarmonyOS 侧载说明 | 调试签名 HAP 仅绑定指定测试机 UDID，已通过 `hdc install -r` 直接安装到该测试机；其他设备请切到 `harmony` 分支用 DevEco Studio 自行签名构建安装 |
-| `xdl-project-overview.mp4` | 14 分 36 秒 1080p 完整项目讲解视频（仓库内 `03-方案汇报与演示/` 亦保留同名源视频） |
-| `xdl-ios-demo.mp4` | iOS 真机功能演示短片（README 内嵌） |
-| `xdl-harmony-demo.mp4` | HarmonyOS 真机功能演示短片（README 内嵌） |
 
 ## 侧载安装方式
 

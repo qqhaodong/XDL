@@ -15,21 +15,21 @@
 
 ### 1. 完整项目讲解视频（14 分 36 秒 · 1080p 有声讲解 · 方案与原型全解析）
 
-<video src="https://github.com/qqhaodong/XDL/releases/download/v1.0.0/xdl-project-overview.mp4" controls width="800"></video>
+<video src="https://raw.githubusercontent.com/qqhaodong/XDL/main/03-%E6%96%B9%E6%A1%88%E6%B1%87%E6%8A%A5%E4%B8%8E%E6%BC%94%E7%A4%BA/X%E5%AA%92%E4%BD%93%E6%B5%8F%E8%A7%88%E5%99%A8%E4%B8%8E%E4%B8%8B%E8%BD%BD%E5%99%A8-%E8%AE%B2%E8%A7%A3%E8%A7%86%E9%A2%91.mp4" controls width="800"></video>
 
-[![完整项目讲解视频封面](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/overview-cover.jpg)](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/xdl-project-overview.mp4)
+[![完整项目讲解视频封面](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/overview-cover.jpg)](https://github.com/qqhaodong/XDL/blob/main/03-方案汇报与演示/X媒体浏览器与下载器-讲解视频.mp4)
 
-> 若播放器未自动显示，点击上方封面图或 [直接打开/下载完整讲解视频](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/xdl-project-overview.mp4)。
+> 若播放器未自动显示，点击上方封面图或 [直接打开/下载完整讲解视频](https://github.com/qqhaodong/XDL/blob/main/03-方案汇报与演示/X媒体浏览器与下载器-讲解视频.mp4)。
 
 ### 2. iOS 真机功能演示（MobileVLCKit 自动横屏 · 控制栏常驻 · 播放器内一键下载）
 
-<video src="https://github.com/qqhaodong/XDL/releases/download/v1.0.0/xdl-ios-demo.mp4" controls width="800"></video>
+<video src="https://raw.githubusercontent.com/qqhaodong/XDL/main/docs/videos/xdl-ios-demo.mp4" controls width="800"></video>
 
 > 演示封面与素材取自 iPhone 真机验证（SpaceX 星舰 4K 视频）：自动横屏、顶/底栏与关闭按钮永不自动隐藏、`↓ 下载` 当前播放视频不中断播放。
 
 ### 3. HarmonyOS 真机功能演示（Iconfont 统一图标 · 下载 HUD 与队列提示 · 原生播放器控制栏）
 
-<video src="https://github.com/qqhaodong/XDL/releases/download/v1.0.0/xdl-harmony-demo.mp4" controls width="800"></video>
+<video src="https://raw.githubusercontent.com/qqhaodong/XDL/main/docs/videos/xdl-harmony-demo.mp4" controls width="800"></video>
 
 > 演示素材取自华为 `LMR-AL10`（HarmonyOS 7 / API 26）真机：下载加载 HUD、与 iOS 一致的入队提示、Iconfont 左箭头返回与原生播放器常驻控制栏、目录与下载设置页。
 
@@ -51,7 +51,7 @@
 
 ## 📦 安装包直接下载（GitHub Releases）
 
-所有最新打包好的安装包、演示视频与封面图都托管在 **[GitHub Release v1.0.0](https://github.com/qqhaodong/XDL/releases/tag/v1.0.0)**（仓库主分支 `05-安装包与发布产物/` 中提供索引说明）：
+安装包与封面图托管在（讲解与演示视频直接存放在各分支内） **[GitHub Release v1.0.0](https://github.com/qqhaodong/XDL/releases/tag/v1.0.0)**（仓库主分支 `05-安装包与发布产物/` 中提供索引说明）：
 
 | 文件 | 类型 | 适用范围 |
 | --- | --- | --- |
