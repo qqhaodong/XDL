@@ -1,6 +1,6 @@
 # XDL 安卓客户端
 
-本地构建版本为 **1.0.0（202612282056）**。应用面向 Android 10 及以上的 64 位设备，包含 `arm64-v8a` 和 `x86_64` 两种架构。工程使用 Java、Android Views、AndroidX WebKit 和 LibVLC。
+当前版本为 **1.0.0（202612282056）**。请在 Android 10 及以上的 ARM64 设备上安装 [已签名的兼容测试版 APK](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XDL-1.0.0-arm64-compat.apk)。x86_64 设备可从源码构建 Preview 版。工程使用 Java、Android Views、AndroidX WebKit 和 LibVLC。
 
 ## 浏览和下载
 
@@ -18,15 +18,29 @@
 ```sh
 ./gradlew testDebugUnitTest
 ./gradlew assemblePreview
+./gradlew assembleCompat
 ./gradlew assembleRelease
 ```
 
 | 产物 | 用途 |
 | --- | --- |
 | `app/build/outputs/apk/preview/app-preview.apk` | 供本地安装测试，使用当前机器的 Android 调试签名 |
-| `app/build/outputs/apk/release/app-release-unsigned.apk` | 发布前使用自己的长期证书签名 |
+| `app/build/outputs/apk/compat/app-compat.apk` | ARM64 兼容测试包，使用与 Preview 相同的调试证书，包含 v1、v2、v3 签名 |
+| `app/build/outputs/apk/release/app-release-unsigned.apk` | 未签名，不能直接安装。发布前使用自己的长期证书签名 |
 
 同一个包名覆盖安装时需要保持签名一致。版本名、构建号和支持的架构可在 [app/build.gradle](app/build.gradle) 查看。
+
+### 出现「安装包解析异常」时
+
+下载后先核对文件大小和[发布页](https://github.com/qqhaodong/XDL/releases/tag/v1.1.1)的 SHA-256。兼容包仅包含 ARM64 库，并提供传统 JAR 签名信息。已在 Android 15 ARM64 模拟器验证全新安装和从原测试版覆盖安装。鸿蒙上的卓易通仍需真机验证。
+
+使用 Android SDK Build Tools 验证兼容包时，可执行以下命令。参数 `23` 用来额外检查 v1 签名，不改变应用的最低系统版本。输出中 v1、v2、v3 都应为 `true`，`native-code` 应仅列出 `arm64-v8a`。
+
+```sh
+apk=app/build/outputs/apk/compat/app-compat.apk
+apksigner verify --verbose --print-certs --min-sdk-version 23 "$apk"
+aapt2 dump badging "$apk" | grep '^native-code:'
+```
 
 ## 运行与测试范围
 

@@ -12,12 +12,20 @@ android {
         versionCode 1000000
         versionName '1.0.0'
         buildConfigField 'String', 'BUILD_NUMBER', '"202612282056"'
-        ndk { abiFilters 'arm64-v8a', 'x86_64' }
     }
     buildFeatures { buildConfig true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+    signingConfigs {
+        compat {
+            initWith signingConfigs.debug
+            // Keep JAR metadata for installers that inspect META-INF.
+            enableV1Signing true
+            enableV2Signing true
+            enableV3Signing true
+        }
     }
     buildTypes {
         release { minifyEnabled false }
@@ -26,6 +34,13 @@ android {
             signingConfig signingConfigs.debug
             matchingFallbacks = ['release']
         }
+        compat {
+            initWith preview
+            signingConfig signingConfigs.compat
+            ndk.abiFilters.add('arm64-v8a')
+        }
+        // Set both ABIs after initWith so compat does not inherit x86_64.
+        [debug, preview, release].each { it.ndk.abiFilters.addAll(['arm64-v8a', 'x86_64']) }
     }
     packaging { jniLibs { useLegacyPackaging true } }
 }
