@@ -17,8 +17,9 @@ struct BusinessWebTabView: View {
 
     var body: some View {
         let b = box
+        let isSearch = kind == .search
         VStack(spacing: 0) {
-            // Native top bar (read-only title + back when non-root + manual refresh)
+            // Back follows web history. Reset always opens Explore in the search tab.
             HStack(spacing: 8) {
                 Button(action: {
                     if b.webView.canGoBack {
@@ -32,6 +33,7 @@ struct BusinessWebTabView: View {
                 }
                 .disabled(!b.webView.canGoBack)
                 .accessibilityLabel("返回")
+                .frame(width: isSearch ? 64 : 40, alignment: .leading)
 
                 VStack(spacing: 2) {
                     Text(b.displayTitle)
@@ -40,7 +42,8 @@ struct BusinessWebTabView: View {
                     if b.kind == .external, let d = b.domainBadge {
                         Text(d).font(.system(size: 10)).foregroundColor(.secondary)
                     } else if b.isReplayMode {
-                        Text("快照回放中 · 手动刷新拉取最新").font(.system(size: 10)).foregroundColor(.orange)
+                        Text(isSearch ? "快照回放中 · 重置返回探索页" : "快照回放中 · 手动刷新拉取最新")
+                            .font(.system(size: 10)).foregroundColor(.orange)
                     } else {
                         Text(TweetURLNormalizer.isTrustedXHost(URL(string: b.currentURLString)?.host) ? "X 网页容器 · 保活中" : "")
                             .font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1)
@@ -51,14 +54,23 @@ struct BusinessWebTabView: View {
                 Button(action: {
                     router.manualRefreshCurrent(source: kind, boxOverride: b)
                 }) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundColor(b.isManualRefreshing ? .secondary : Color.blue)
-                        .rotationEffect(.degrees(b.isManualRefreshing ? 360 : 0))
-                        .frame(width: 40, height: 40)
+                    if isSearch {
+                        HStack(spacing: 3) {
+                            Image(systemName: "arrow.counterclockwise")
+                            Text("重置")
+                        }
+                        .font(.system(size: 15, weight: .medium))
+                        .frame(width: 64, height: 44)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundColor(b.isManualRefreshing ? .secondary : Color.blue)
+                            .rotationEffect(.degrees(b.isManualRefreshing ? 360 : 0))
+                            .frame(width: 40, height: 40)
+                    }
                 }
-                .disabled(b.isManualRefreshing)
-                .accessibilityLabel("刷新")
+                .disabled(b.isManualRefreshing || (isSearch && b.webView.url == nil))
+                .accessibilityLabel(isSearch ? "重置搜索，返回探索页" : "刷新")
             }
             .padding(.horizontal, 8)
             .frame(height: 52)

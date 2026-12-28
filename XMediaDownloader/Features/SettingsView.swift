@@ -244,7 +244,8 @@ struct SettingsView: View {
                                     Label("版本号与开发者设置", systemImage: "info.circle")
                                         .font(.system(size: 16))
                                     Spacer()
-                                    Text("\(appVersion) (\(buildNumber))").font(.system(size: 13)).foregroundColor(.secondary)
+                                    Text("\(appVersion)（\(buildNumber)）").font(.system(size: 13)).foregroundColor(.secondary)
+                                        .lineLimit(1).minimumScaleFactor(0.8)
                                     if devUnlockedInSession {
                                         Image(systemName: "chevron.right").font(.system(size: 13)).foregroundColor(.secondary)
                                     }

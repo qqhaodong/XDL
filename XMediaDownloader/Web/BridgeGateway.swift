@@ -149,6 +149,11 @@ public final class BridgeGateway: NSObject, WKScriptMessageHandlerWithReply {
                 replyHandler(BridgeValidator.envelopeOK(["received": true]), nil)
 
             case "snapshot.lookup":
+                // The cold-start script can run again before the new Explore document finishes.
+                if sourceKind == .search, box?.isReplayMode == false {
+                    replyHandler(BridgeValidator.envelopeOK(["hit": false]), nil)
+                    return
+                }
                 let ck = (p["contextKey"] as? String) ?? "home:foryou"
                 let op = (p["operationName"] as? String) ?? ""
                 let biz = (p["bizParamsCanonical"] as? String) ?? "{}"

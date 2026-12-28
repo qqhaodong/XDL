@@ -34,6 +34,7 @@ final class TransferWorker: NSObject, URLSessionDataDelegate {
     private var lastDbFlushTime: TimeInterval = 0
     private var windowStartTime: TimeInterval = Date().timeIntervalSince1970
     private var windowStartBytes: Int64 = 0
+    private var lastMeasuredSpeed: Double = 0
 
     private let partURL: URL
     private var remoteURL: URL
@@ -191,6 +192,7 @@ final class TransferWorker: NSObject, URLSessionDataDelegate {
 
             windowStartTime = Date().timeIntervalSince1970
             windowStartBytes = p.writeOffset
+            lastMeasuredSpeed = 0
             lastDbFlushTime = Date().timeIntervalSince1970
             lastProgressEmitTime = lastDbFlushTime
 
@@ -222,16 +224,16 @@ final class TransferWorker: NSObject, URLSessionDataDelegate {
 
             let now = Date().timeIntervalSince1970
             let elapsed = now - windowStartTime
-            var speed = 0.0
+            // UI updates and speed samples run on different intervals. Keep the last complete sample.
             if elapsed >= 0.8 {
-                speed = Double(writeOffset - windowStartBytes) / max(0.1, elapsed)
+                lastMeasuredSpeed = Double(writeOffset - windowStartBytes) / elapsed
                 windowStartTime = now
                 windowStartBytes = writeOffset
             }
 
             if now - lastProgressEmitTime >= Double(AppConstants.progressUiThrottleMs) / 1000.0 {
                 lastProgressEmitTime = now
-                onProgress(ProgressEvent(downloadedBytes: writeOffset, totalBytes: plan.totalBytes, speedBytesPerSec: speed))
+                onProgress(ProgressEvent(downloadedBytes: writeOffset, totalBytes: plan.totalBytes, speedBytesPerSec: lastMeasuredSpeed))
             }
             if now - lastDbFlushTime >= Double(AppConstants.progressDbFlushMs) / 1000.0 {
                 lastDbFlushTime = now

@@ -389,7 +389,8 @@ public final class WebContainerManager: NSObject, ObservableObject, WKNavigation
         // Also ensure hook state turns on as soon as hook installs by wrapping via a small immediate script on next tick
         let enableScript = ScriptPack.enableSnapshotReplayJS(contextKey: cleanCtx)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak box] in
-            box?.webView.evaluateJavaScript(enableScript, in: nil, in: .page, completionHandler: nil)
+            guard let box, box.isReplayMode else { return }
+            box.webView.evaluateJavaScript(enableScript, in: nil, in: .page, completionHandler: nil)
         }
 
         // Safety fallback: restore anchor if markFirstScreenReady hasn't fired yet within 3s
@@ -424,16 +425,30 @@ public final class WebContainerManager: NSObject, ObservableObject, WKNavigation
         box.isReplayMode = false
         box.mergedReplayFirstBody = nil
         box.replayPrepareTimeoutWorkItem?.cancel()
-        SnapshotStore.shared.clearProtectedLocks()
         stateTick &+= 1
 
-        let disableJS = ScriptPack.disableSnapshotReplayJS()
-        box.webView.evaluateJavaScript(disableJS, in: nil, in: .page) { [weak self, weak box] _ in
-            guard let self, let box else { return }
-            Task { @MainActor in
-                // Reload real page (WKWebView keeps current DOM visible if offline fail — AC-17 no white screen)
-                box.webView.reload()
-                self.boxStateChanged(box)
+        if box.kind == .search {
+            // The current document can be a result, a detail, or Explore with an unfinished query.
+            box.replayContextKey = ""
+            box.replayAnchor = nil
+            box.replayAnchorRestored = false
+            box.currentURLString = box.rootURL.absoluteString
+            box.contextKey = "explore:default"
+            box.originTab = "explore"
+            box.anchorTweetId = ""
+            box.anchorOffsetY = 0
+            box.scrollTop = 0
+            saveSessionState(for: box, preservePreviousAnchor: false)
+            box.webView.load(URLRequest(url: box.rootURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30))
+        } else {
+            SnapshotStore.shared.clearProtectedLocks()
+            let disableJS = ScriptPack.disableSnapshotReplayJS()
+            box.webView.evaluateJavaScript(disableJS, in: nil, in: .page) { [weak self, weak box] _ in
+                guard let self, let box else { return }
+                Task { @MainActor in
+                    box.webView.reload()
+                    self.boxStateChanged(box)
+                }
             }
         }
 
@@ -441,7 +456,7 @@ public final class WebContainerManager: NSObject, ObservableObject, WKNavigation
             guard let self, let box, box.isManualRefreshing else { return }
             box.isManualRefreshing = false
             self.boxStateChanged(box)
-            onToast("刷新超时，已保留当前浏览内容")
+            onToast(box.kind == .search ? "返回探索页超时，请重试" : "刷新超时，已保留当前浏览内容")
         }
         box.manualRefreshTimeoutWorkItem = timeout
         DispatchQueue.main.asyncAfter(deadline: .now() + TimeInterval(AppConstants.manualRefreshTimeoutMs) / 1000.0, execute: timeout)
@@ -493,7 +508,7 @@ public final class WebContainerManager: NSObject, ObservableObject, WKNavigation
             || urlStr.contains("/login") || urlStr.contains("mode=login") || urlStr.contains("mode=signup")
     }
 
-    public func saveSessionState(for box: WebBox) {
+    public func saveSessionState(for box: WebBox, preservePreviousAnchor: Bool = true) {
         guard let tabId = box.kind.sessionTabId else { return }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         let uid = SnapshotStore.effectiveOwnerUserId()
@@ -528,7 +543,7 @@ public final class WebContainerManager: NSObject, ObservableObject, WKNavigation
         var aidToSave = box.anchorTweetId
         var ayToSave = box.anchorOffsetY
         var stToSave = box.scrollTop
-        if box.anchorTweetId.isEmpty, let o = old, !o.aid.isEmpty {
+        if preservePreviousAnchor, box.anchorTweetId.isEmpty, let o = old, !o.aid.isEmpty {
             aidToSave = o.aid
             ayToSave = o.ay
             if box.scrollTop == 0 { stToSave = o.st }
@@ -630,6 +645,8 @@ public final class WebContainerManager: NSObject, ObservableObject, WKNavigation
 
         if box.isReplayMode {
             box.webView.evaluateJavaScript(ScriptPack.enableSnapshotReplayJS(contextKey: box.replayContextKey), in: nil, in: .page, completionHandler: nil)
+        } else if box.kind == .search {
+            box.webView.evaluateJavaScript(ScriptPack.disableSnapshotReplayJS(), in: nil, in: .page, completionHandler: nil)
         }
         box.webView.evaluateJavaScript("window.__xdlSetBottomInset && window.__xdlSetBottomInset(14, 0);", in: nil, in: .page, completionHandler: nil)
 

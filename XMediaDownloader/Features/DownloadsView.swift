@@ -85,6 +85,22 @@ struct DownloadsView: View {
                     .font(.system(size: 16, weight: .medium))
                     .frame(minHeight: 40)
                 }
+                if segment == "active" {
+                    Button("全部暂停") {
+                        let ids = scheduler.activeTasks.filter(\.canPause).map(\.id)
+                        if !ids.isEmpty { scheduler.pause(ids: ids) }
+                    }
+                    .font(.system(size: 14, weight: .medium))
+                    .buttonStyle(.bordered)
+                    .disabled(!scheduler.activeTasks.contains(where: \.canPause))
+                    Button("开始下载") {
+                        let ids = scheduler.activeTasks.filter(\.canStartFromList).map(\.id)
+                        if !ids.isEmpty { resumeWithWifiCheck(ids: ids) }
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!scheduler.activeTasks.contains(where: \.canStartFromList))
+                }
             }
         }
         .padding(.horizontal, 16)
@@ -429,9 +445,17 @@ private struct DownloadTaskCardView: View {
                             .font(.system(size: 12, weight: .medium))
                             .foregroundColor(.secondary)
                     } else {
-                        Text("已下载 \(DownloadTask.byteString(task.downloadedBytes)) / 总大小 \(task.totalBytes > 0 ? DownloadTask.byteString(task.totalBytes) : "--")")
-                            .font(.system(size: 11))
-                            .foregroundColor(.secondary)
+                        HStack(spacing: 4) {
+                            Text("已下载 \(DownloadTask.byteString(task.downloadedBytes)) / 总大小 \(task.totalBytes > 0 ? DownloadTask.byteString(task.totalBytes) : "--")")
+                                .monospacedDigit().foregroundColor(.secondary)
+                            if task.status == .downloading {
+                                Text(DownloadTask.speedText(speed))
+                                    .monospacedDigit().foregroundColor(.blue)
+                                    .frame(width: 66, alignment: .trailing)
+                            }
+                        }
+                        .font(.system(size: 11))
+                        .lineLimit(1).minimumScaleFactor(0.75)
                     }
                 }
                 Spacer(minLength: 0)
@@ -443,16 +467,12 @@ private struct DownloadTaskCardView: View {
                         ProgressView(value: task.progressFraction)
                             .progressViewStyle(LinearProgressViewStyle(tint: .blue))
                         Text(task.progressPercentText)
-                            .font(.system(size: 11, weight: .medium)).foregroundColor(.blue).frame(width: 34, alignment: .trailing)
+                            .monospacedDigit().font(.system(size: 11, weight: .medium)).foregroundColor(.blue).frame(width: 34, alignment: .trailing)
                     } else {
                         ProgressView()
                             .scaleEffect(0.65)
                         Text(task.status == .downloading ? "获取大小…" : "0%")
                             .font(.system(size: 11)).foregroundColor(.secondary)
-                    }
-                    if task.status == .downloading && speed > 0 {
-                        Text(String(format: "%.1f MB/s", speed / 1024.0 / 1024.0))
-                            .font(.system(size: 10)).foregroundColor(.secondary)
                     }
                 }
 

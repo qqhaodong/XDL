@@ -280,6 +280,32 @@ final class XMediaDownloaderTests: XCTestCase {
         XCTAssertNotEqual(v1.dedupeKey, v2.dedupeKey)
     }
 
+    func testStartAllIncludesOnlyPausedAndFailedTransfers() throws {
+        let db = makeTempDownloadDB()
+        let item = makeItem(kind: .video, videoIndex: 1)
+        var task = try XCTUnwrap(db.enqueueBatch(items: [item], createdAt: Date(), autoDownload: false, originUserId: "u1").addedTasks.first)
+        XCTAssertTrue(task.canStartFromList)
+        task.pauseReason = .user
+        XCTAssertTrue(task.canStartFromList)
+        task.status = .failed
+        XCTAssertTrue(task.canStartFromList)
+        task.pendingSave = true
+        XCTAssertFalse(task.canStartFromList)
+        task.pendingSave = false
+        for status: TaskStatus in [.downloading, .queued, .preparing, .waitingWifi, .saving, .pendingAuth, .completed] {
+            task.status = status
+            XCTAssertFalse(task.canStartFromList, status.rawValue)
+            XCTAssertEqual(task.canPause, [.downloading, .queued, .preparing].contains(status))
+        }
+    }
+
+    func testDownloadSpeedIncludesSlowTransfersAndInitialSample() {
+        XCTAssertEqual(DownloadTask.speedText(0), "0 KB/s")
+        XCTAssertEqual(DownloadTask.speedText(512), "512 B/s")
+        XCTAssertEqual(DownloadTask.speedText(2048), "2.0 KB/s")
+        XCTAssertEqual(DownloadTask.speedText(1572864), "1.5 MB/s")
+    }
+
     func testMarkCompletedPropagatesDatabaseFailure() throws {
         let db = makeTempDownloadDB()
         let item = makeItem(kind: .video, videoIndex: 1)

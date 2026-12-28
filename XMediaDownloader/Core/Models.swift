@@ -372,6 +372,11 @@ public struct DownloadTask: Codable, Identifiable, Equatable {
         status == .paused || status == .waitingWifi || status == .failed
     }
 
+    /// "开始下载" only resumes transfers. Wi-Fi waits and local export failures have separate actions.
+    public var canStartFromList: Bool {
+        !pendingSave && (status == .paused || status == .failed)
+    }
+
     public var progressFraction: Double {
         guard totalBytes > 0 else { return 0 }
         return min(1.0, max(0, Double(downloadedBytes) / Double(totalBytes)))
@@ -396,6 +401,13 @@ public struct DownloadTask: Codable, Identifiable, Equatable {
         let done = DownloadTask.byteString(downloadedBytes)
         let total = totalBytes > 0 ? DownloadTask.byteString(totalBytes) : "--"
         return "\(done) / \(total)"
+    }
+
+    public static func speedText(_ bytesPerSecond: Double) -> String {
+        if bytesPerSecond <= 0 { return "0 KB/s" }
+        if bytesPerSecond < 1024 { return String(format: "%.0f B/s", bytesPerSecond) }
+        if bytesPerSecond < 1024 * 1024 { return String(format: "%.1f KB/s", bytesPerSecond / 1024) }
+        return String(format: "%.1f MB/s", bytesPerSecond / (1024 * 1024))
     }
 
     public var statusText: String {

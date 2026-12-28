@@ -234,10 +234,11 @@ public final class DownloadScheduler: ObservableObject {
 
     public func resumeManual(ids: [String], ignoreWifiOnce: Bool = false) {
         for id in ids {
+            // The state can change while the cellular confirmation is on screen.
+            guard let t = DownloadDB.shared.fetch(id: id), t.canResumeOrRetry || t.status == .pendingAuth else { continue }
             ignoreWifiOnceIds.remove(id)
             if ignoreWifiOnce { ignoreWifiOnceIds.insert(id) }
 
-            guard let t = DownloadDB.shared.fetch(id: id) else { continue }
             // Manual trigger always works regardless of autoDownload OFF (AC-24)
             if t.pendingSave {
                 DownloadDB.shared.updateStatus(id: id, status: .pendingAuth, pauseReason: nil, pendingSave: true)

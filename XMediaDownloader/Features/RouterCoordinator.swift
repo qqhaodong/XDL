@@ -403,8 +403,9 @@ public final class RouterCoordinator: ObservableObject, BridgeActionDelegate, We
             let kind: WebContainerKind = selectedTab == .search ? .search : .home
             box = WebContainerManager.shared.ensureResidentBox(for: kind)
         }
+        guard !box.isManualRefreshing else { return }
         WebContainerManager.shared.manualRefresh(box: box, onToast: { [weak self] m in self?.showToast(m) })
-        showToast("正在刷新…")
+        showToast(box.kind == .search ? "正在返回探索页…" : "正在刷新…")
     }
 
     // MARK: - Media selection M-01 & single-media flow
@@ -877,6 +878,7 @@ public final class RouterCoordinator: ObservableObject, BridgeActionDelegate, We
     public func handleAnchorReport(params: [String: Any], source: WebContainerKind) {
         let box = source == .home ? WebContainerManager.shared.homeBox : WebContainerManager.shared.searchBox
         guard let b = box else { return }
+        if b.kind == .search && b.isManualRefreshing { return }
         let ck = (params["contextKey"] as? String) ?? ""
         let isTimelineCk = ck.hasPrefix("home:") || ck.hasPrefix("explore") || ck.hasPrefix("search:")
         // 详情页 / 弹窗路由 / 登录页（contextKey 为 detail:、other、notifications 等）上报的位置绝不污染时间线锚点

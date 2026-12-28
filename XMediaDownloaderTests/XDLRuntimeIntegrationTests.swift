@@ -9,6 +9,57 @@ import MobileVLCKit
 @MainActor
 final class XDLRuntimeIntegrationTests: XCTestCase {
 
+    private final class SearchNavigationProbe: NSObject, WKNavigationDelegate {
+        var requestedURL: URL?
+
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            requestedURL = navigationAction.request.url
+            decisionHandler(.cancel) // Verify the actual WebKit request without contacting X.
+        }
+    }
+
+    func testSearchResetOpensExploreWithoutReusingResultAnchor() async throws {
+        let manager = WebContainerManager.shared
+        let box = WebBox(kind: .search, webView: WKWebView(), rootURL: try XCTUnwrap(URL(string: AppConstants.exploreRoot)),
+                         bridge: nil, isResident: true, manager: manager)
+        let probe = SearchNavigationProbe()
+        box.webView.navigationDelegate = probe
+        defer {
+            box.manualRefreshTimeoutWorkItem?.cancel()
+            box.detachAndDestroy()
+        }
+        box.currentURLString = "https://x.com/search?q=swift&f=live"
+        box.contextKey = "search:live:swift"
+        box.isReplayMode = true
+        box.replayContextKey = box.contextKey
+        box.replayAnchor = ("123", 8, 650)
+        box.anchorTweetId = "123"
+        box.anchorOffsetY = 8
+        box.scrollTop = 650
+
+        let db = DownloadDB.shared.db
+        try db.run("SAVEPOINT search_reset")
+        do {
+            defer { try? db.execScript("ROLLBACK TO search_reset; RELEASE search_reset;") }
+            manager.saveSessionState(for: box)
+            manager.manualRefresh(box: box) { _ in }
+            XCTAssertFalse(box.isReplayMode)
+            XCTAssertNil(box.replayAnchor)
+            XCTAssertEqual(box.replayContextKey, "")
+            XCTAssertEqual(box.displayTitle, "搜索")
+            let saved = try db.query("""
+                SELECT last_url FROM web_session_state WHERE tab_id='explore' AND snapshot_context_key='explore:default'
+                AND coalesce(anchor_tweet_id, '')='' AND anchor_offset_y=0 AND scroll_top=0
+                """) { SQLiteDatabase.text($0, 0) }
+            XCTAssertEqual(saved, ["https://x.com/explore"])
+        }
+        for _ in 0..<100 where probe.requestedURL == nil {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(probe.requestedURL?.absoluteString, "https://x.com/explore")
+    }
+
     func testPlayerToggleCanRecognizeAlongsideVLCSingleTap() throws {
         let session = PlayerSession(items: [], initialVideoIndex: 1)
         let player = PlayerViewController(session: session, onClosed: {})
