@@ -1,11 +1,11 @@
 # 安装包与发布产物
 
-GitHub Releases（**[v1.1.0 发布页](https://github.com/qqhaodong/XDL/releases/tag/v1.1.0)**）中**只保留两个未签名客户端安装包**，方便任何人使用自己的开发者证书或第三方自签工具签名后安装：
+GitHub Releases（**[v1.1.1 发布页](https://github.com/qqhaodong/XDL/releases/tag/v1.1.1)**）中**只保留两个未签名客户端安装包**，方便任何人使用自己的开发者证书或第三方自签工具签名后安装：
 
 | 文件 | 说明 |
 | --- | --- |
-| `XMediaDownloader-iOS16-unsigned-latest.ipa` | **未签名 iOS 1.1.0 客户端**：已剥离主程序与 `MobileVLCKit` 签名、移除 `embedded.mobileprovision` 与 `_CodeSignature`，支持 **iOS 16.0+** |
-| `XMediaDownloader-HarmonyOS-unsigned-latest.hap` | **未签名 HarmonyOS 1.1.0 客户端**：由 harmony 分支最新源码构建（工程基线 API 12+），未经任何调试签名 |
+| `XMediaDownloader-iOS16-unsigned-latest.ipa` | **未签名 iOS 1.1.1 客户端**：已剥离主程序与 `MobileVLCKit` 签名、移除 `embedded.mobileprovision` 与 `_CodeSignature`，支持 **iOS 16.0+** |
+| `XMediaDownloader-HarmonyOS-unsigned-latest.hap` | **未签名 HarmonyOS 1.1.1 客户端**：由 harmony 分支最新源码构建（工程基线 API 12+），未经任何调试签名 |
 
 ## 侧载安装方式
 
