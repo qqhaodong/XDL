@@ -10,7 +10,7 @@
 ![Architecture](https://img.shields.io/badge/解析引擎-内置%20App%20进程内-brightgreen)
 ![Backend](https://img.shields.io/badge/自建后台-无%20%7C%20无%20API%20Key-lightgrey)
 
-XDL 支持在 iOS、HarmonyOS 和 Android 上浏览 X（原 Twitter）、播放视频和下载媒体。可在 [v1.1.1 发布页](https://github.com/qqhaodong/XDL/releases/tag/v1.1.1) 获取 iOS 与鸿蒙 1.1.1，以及 Android 1.0.0 的 64 位测试版。
+XDL 支持在 iOS、HarmonyOS 和 Android 上浏览 X（原 Twitter）、播放视频和下载媒体。可在 [v1.1.1 发布页](https://github.com/qqhaodong/XDL/releases/tag/v1.1.1) 获取 iOS 与鸿蒙 1.1.1，以及 Android 1.0.0 的 ARM64 兼容测试版。
 
 X 官方网页负责内容和登录，原生组件负责播放、下载、导出和快照。无需部署服务或填写 API Key。解析视频时，应用会向 twittervideodownloader.com 发送公开推文链接，X 登录 Cookie 不参与解析。
 
@@ -20,7 +20,7 @@ X 官方网页负责内容和登录，原生组件负责播放、下载、导出
 | --- | --- | --- | --- |
 | iOS | 1.1.1（202612282054） | [2c3e2a2](https://github.com/qqhaodong/XDL/tree/2c3e2a22f2226679ef29e9422a31706d25728414) | 重复下载确认、连击唤起控件、速度采样优化 |
 | HarmonyOS | 1.1.1（202612282054） | [4836243](https://github.com/qqhaodong/XDL/tree/48362435a220946bc0f26e1c9095588d5e336335) | 修复冷启动进通知，官方登录和业务网页分开加载 |
-| Android | 1.0.0（202612282056） | [76e0f33](https://github.com/qqhaodong/XDL/tree/76e0f33f89ee74ab27b90aa6c208efe80f469096) | 64 位首版、原生播放和保存、新版自适应图标，修复 19 项 Lint 问题 |
+| Android | 1.0.0（202612282056） | [17a24ac](https://github.com/qqhaodong/XDL/tree/17a24acd7e812068ef5546962a4670827783ddbb) | ARM64 兼容测试包，支持 v1、v2、v3 签名 |
 
 三端搜索页均可用「重置」返回探索页。下载页提供「开始下载」和「全部暂停」，速度跟在总大小后面，百分比固定在进度条右侧。
 
@@ -83,8 +83,7 @@ X 官方网页负责内容和登录，原生组件负责播放、下载、导出
 | --- | --- | --- | --- |
 | iOS 16+ | 1.1.1（202612282054） | [未签名 IPA](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XMediaDownloader-iOS16-unsigned-latest.ipa) | 使用自己的证书签名后安装。 |
 | HarmonyOS NEXT API 12+ | 1.1.1（202612282054） | [未签名 HAP](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XMediaDownloader-HarmonyOS-unsigned-latest.hap) | 在 DevEco Studio 中配置自己的签名后安装。 |
-| Android 10+ · 64 位 | 1.0.0（202612282056） | [可安装测试版 APK](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XMediaDownloader-Android-1.0.0-202612282056-preview.apk) | 使用调试签名，可直接安装测试。 |
-| Android 10+ · 64 位 | 1.0.0（202612282056） | [未签名 APK](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XMediaDownloader-Android-1.0.0-202612282056-unsigned.apk) | 供开发者自行签名。 |
+| Android 10+ · ARM64 | 1.0.0（202612282056） | [已签名兼容测试版 APK](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XDL-1.0.0-arm64-compat.apk) | 使用调试签名，支持 arm64-v8a。 |
 
 [安装指南](05-安装包与发布产物/README.md) · [更新记录及 SHA-256 校验值](https://github.com/qqhaodong/XDL/releases/tag/v1.1.1)
 
@@ -245,19 +244,19 @@ XDL/（main 主分支根目录）
 
 ### Android（Android 10 及以上，64 位）
 
-使用 [Android 测试版 APK](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XMediaDownloader-Android-1.0.0-202612282056-preview.apk) 可直接安装。自行构建需要 JDK 17 和 Android SDK 35。
+ARM64 设备可安装 [Android 兼容测试版 APK](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XDL-1.0.0-arm64-compat.apk)。x86_64 设备请使用源码构建 Preview 版。自行构建需要 JDK 17 和 Android SDK 35。
 
 ```sh
 git clone -b android https://github.com/qqhaodong/XDL.git
 cd XDL
-./gradlew testDebugUnitTest assemblePreview assembleRelease
+./gradlew testDebugUnitTest assembleCompat assemblePreview assembleRelease
 ```
 
 ---
 
 ## ✅ 测试与质量验证
 
-发布构建的 iOS 模拟器测试通过 29 项，HarmonyOS 模拟器测试通过 14 项，Android 单元测试通过 6 项。Android 的 Debug、Preview 和 Release 三种构建均通过 Lint 检查。Android 在 ARM64 模拟器验证过，尚未进行真机和真实账号登录验证。
+发布构建的 iOS 模拟器测试通过 29 项，HarmonyOS 模拟器测试通过 14 项，Android 单元测试通过 6 项。Android 的 Debug、Preview、Compat 和 Release 四种构建均通过 Lint 检查。兼容包已在 Android 15 ARM64 模拟器验证全新安装、覆盖安装和启动。卓易通、Android 真机和真实账号登录尚未验证。
 
 ### 历史构建的验证记录
 - **Web 注入层 Playwright E2E（两组全绿）**：验证卡片按钮注入、自动滚动不触发播放/不拉起播放器、`play_blocked` 断言、转发包装与引用卡归属、`api.x.com/graphql` 路径录制与冷启动快照回放命中（`lookupHits=1`、实时网络 GraphQL 请求数为 0）。

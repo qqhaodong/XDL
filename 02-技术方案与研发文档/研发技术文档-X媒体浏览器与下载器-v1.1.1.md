@@ -14,7 +14,7 @@ iOS 与 HarmonyOS 1.1.1（202612282054） · Android 1.0.0（202612282056）
 | --- | --- | --- | --- |
 | iOS · `XMediaDownloader.xcodeproj` | [2c3e2a2](https://github.com/qqhaodong/XDL/tree/2c3e2a22f2226679ef29e9422a31706d25728414) | `CFBundleShortVersionString=1.1.1`，`CFBundleVersion=202612282054` | iOS 16 及以上 |
 | HarmonyOS · `AppScope/app.json5` | [4836243](https://github.com/qqhaodong/XDL/tree/48362435a220946bc0f26e1c9095588d5e336335) | `versionName=1.1.1`，`buildVersion=202612282054`，`versionCode=1001002` | HarmonyOS NEXT API 12 及以上 |
-| Android · `app/build.gradle` | [76e0f33](https://github.com/qqhaodong/XDL/tree/76e0f33f89ee74ab27b90aa6c208efe80f469096) | `versionName=1.0.0`，`BuildConfig.BUILD_NUMBER=202612282056`，`versionCode=1000000` | minSdk 29，targetSdk 35，arm64-v8a 与 x86_64 |
+| Android · `app/build.gradle` | [17a24ac](https://github.com/qqhaodong/XDL/tree/17a24acd7e812068ef5546962a4670827783ddbb) | `versionName=1.0.0`，`BuildConfig.BUILD_NUMBER=202612282056`，`versionCode=1000000` | minSdk 29，targetSdk 35，Compat 仅含 arm64-v8a，其余构建另含 x86_64 |
 
 ### 1.1　按实际提交定位修复
 
@@ -194,7 +194,7 @@ iOS 使用 MobileVLCKit，全屏模态播放，图片视图在布局变化后重
 | 无障碍点击 | 1 | Viewer 支持 performClick 和焦点，触摸探索时保留可用控件 |
 | 桌面图标 | 2 | `res/mipmap-anydpi/ic_launcher.xml` 组合前景、背景及 monochrome，适配不同桌面遮罩 |
 | 字符串资源 | 8 | 将界面拼接文本移入可格式化资源，检查画质、数量和进度文案 |
-| 合计 | **19** | Debug、Preview、Release 三种 Lint 报告均为 0 错误、0 警告。Java 编译器的弃用提示单独看待 |
+| 合计 | **19** | Debug、Preview、Compat、Release 四种 Lint 报告均为 0 错误、0 警告。Java 编译器的弃用提示单独看待 |
 
 ## 7　构建、验证和交付
 
@@ -219,11 +219,11 @@ xcodebuild test -project XMediaDownloader.xcodeproj -scheme XMediaDownloader \
 ### Android
 
 ```sh
-./gradlew testDebugUnitTest lintDebug lintPreview lintRelease
-./gradlew assemblePreview assembleRelease
+./gradlew test lintDebug lintPreview lintCompat lintRelease
+./gradlew assembleCompat assemblePreview assembleRelease
 ```
 
-`app/src/test/java/com/personal/xdl/CoreTest.java` 记录 6 项通过。Preview 使用调试签名，Release 输出未签名 APK。ARM64 Android 15 模拟器已有本地网页、媒体播放、重复确认、暂停续传与文件校验、后台、窗口及手势检查。真机、真实账号、x86_64 运行和不同厂商的后台管理仍需独立验证。
+`app/src/test/java/com/personal/xdl/CoreTest.java` 记录 6 项通过。发布的 Compat 仅含 ARM64 库，沿用 Preview 调试证书，包含 v1、v2、v3 签名。已在 Android 15 ARM64 模拟器验证全新安装、覆盖安装和启动，卓易通仍需真机验证。Preview 另含 x86_64 库，Release 输出供自行签名的 APK。ARM64 Android 15 模拟器已有本地网页、媒体播放、重复确认、暂停续传与文件校验、后台、窗口及手势检查。真机、真实账号、x86_64 运行和不同厂商的后台管理仍需独立验证。
 
 ### 发布复查
 
