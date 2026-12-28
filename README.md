@@ -75,8 +75,10 @@ open XMediaDownloader.xcodeproj
   ```
 
 ### 3. 侧载安装到自己的 iPhone
-- **方式 A（最简单）**：从 [Release v1.0.0](https://github.com/qqhaodong/XDL/releases/tag/v1.0.0) 下载 **`XMediaDownloader-iOS16-unsigned-latest.ipa`**（已彻底去除签名和描述文件），用你的签名工具（AltStore、Sideloadly、全能签、轻松签）配合你自己的 Apple 开发者证书签名安装。
-- **方式 B（Ad Hoc 脚本）**：主分支 `04-源码工程/x-media-downloader/scripts/build_adhoc_ipa.py` 支持用自有 `.p12` 与 `.mobileprovision` 重签并安装指定 UDID 设备（通过隔离临时 Keychain 签名，不污染系统信任库）。
+Release 中只保留 **未签名 iOS 客户端** 与 **未签名鸿蒙客户端**：
+
+- 下载 [`XMediaDownloader-iOS16-unsigned-latest.ipa`](https://github.com/qqhaodong/XDL/releases/download/v1.0.0/XMediaDownloader-iOS16-unsigned-latest.ipa)（已彻底去除签名与描述文件），用你的签名工具（AltStore、Sideloadly、全能签、轻松签）配合你自己的 Apple 开发者证书签名安装。
+- 也可以用主分支 `04-源码工程/x-media-downloader/scripts/build_adhoc_ipa.py` 配合你自己的 `.p12` 与 `.mobileprovision` 编译重签。
 
 ## 安全与第三方许可
 - 解析与下载均只在 App 内完成，无自建服务器；X Cookie 绝不发往解析站，下载直链不带 Cookie 和跨站 Referer。
