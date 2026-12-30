@@ -174,7 +174,7 @@ struct DownloadTaskCard {
               .fontSize(12).fontWeight(FontWeight.Medium).fontColor('#4B5563')
           } else {
             Row({ space: 4 }) {
-              Text(`已下载 ${taskByteString(this.task.downloadedBytes)} / 总大小 ${this.task.totalBytes > 0 ? taskByteString(this.task.totalBytes) : '--'}`)
+              Text(`已下载 ${taskByteString(this.task.downloadedBytes)} / 总大小 ${this.task.totalBytes > 0 ? taskByteString(this.task.totalBytes) : '未知'}`)
                 .minFontSize(9).maxFontSize(11).maxLines(1).fontColor('#6B7280').layoutWeight(1)
               if (this.task.status === 'downloading') {
                 Text(DownloadScheduler.shared().speedTextFor(this.task.id))
@@ -191,14 +191,14 @@ struct DownloadTaskCard {
 
       if (!this.isCompleted) {
         Row({ space: 8 }) {
-          if (this.task.totalBytes > 0) {
+          if (this.task.totalBytes > 0 || this.task.status !== 'downloading') {
             Progress({ value: taskProgressFraction(this.task) * 100, total: 100, type: ProgressType.Linear })
               .layoutWeight(1).color('#1D9BF0').height(6)
             Text(taskProgressPercentText(this.task))
               .fontSize(11).fontWeight(FontWeight.Medium).fontColor('#1D9BF0').width(36)
           } else {
             LoadingProgress().width(18).height(18).color('#1D9BF0')
-            Text(this.task.status === 'downloading' ? '连接中…' : '0%').fontSize(11).fontColor('#6B7280')
+            Text('连接中…').fontSize(11).fontColor('#6B7280')
           }
         }
 

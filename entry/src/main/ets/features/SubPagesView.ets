@@ -27,6 +27,8 @@ export struct SettingsSubPageView {
   onBack: () => void = () => {};
 
   @State statsTick: number = 0;
+  @State taskLimit: number = SettingsStore.shared().settings.maxConcurrentDownloads;
+  @State threadLimit: number = SettingsStore.shared().settings.threadsPerDownload;
   @State logText: string = '';
   @State showLogs: boolean = false;
 
@@ -38,6 +40,7 @@ export struct SettingsSubPageView {
     switch (k) {
       case 'quality': return '默认下载清晰度';
       case 'concurrency': return '同时下载任务数';
+      case 'threads': return '单任务下载线程数';
       case 'licenses': return '开源许可证';
       case 'legal': return '使用与版权说明';
       case 'renew': return '侧载与调试签名说明';
@@ -170,13 +173,29 @@ export struct SettingsSubPageView {
         Column({ space: 8 }) {
           Column() {
             ForEach(AppConstants.maxConcurrentDownloadsOptions, (n: number) => {
-              this.radioOption(`${n} 个任务`, '', this.settings().settings.maxConcurrentDownloads === n, () => {
+              this.radioOption(`${n} 个任务`, '', this.taskLimit === n, () => {
+                this.taskLimit = n;
                 this.settings().setMaxConcurrent(n);
               })
             }, (n: number) => `${n}`)
           }
           .backgroundColor(Color.White).borderRadius(12)
           Text('超出并发上限的任务会进入排队，调小上限不会强行中断正在下载的任务。')
+            .fontSize(12).fontColor('#6B7280').margin({ left: 4, top: 4 })
+        }
+        .width('100%').padding(14)
+      } else if (this.settingsKey === 'threads') {
+        Column({ space: 8 }) {
+          Column() {
+            ForEach(AppConstants.threadsPerDownloadOptions, (n: number) => {
+              this.radioOption(n === 0 ? '智能分配' : `${n} 线程`, '', this.threadLimit === n, () => {
+                this.threadLimit = n;
+                this.settings().setThreadsPerDownload(n);
+              })
+            }, (n: number) => `${n}`)
+          }
+          .backgroundColor(Color.White).borderRadius(12)
+          Text('智能分配会按文件大小选择 1～8 线程。所有任务合计最多 32 线程，不支持分片时使用单线程。')
             .fontSize(12).fontColor('#6B7280').margin({ left: 4, top: 4 })
         }
         .width('100%').padding(14)

@@ -2,7 +2,7 @@
 
 ![HarmonyOS](https://img.shields.io/badge/HarmonyOS%20NEXT-API%2012%2B-red) ![ArkTS](https://img.shields.io/badge/语言-ArkTS%20Stage-orange) ![Tested](https://img.shields.io/badge/真机验证-HarmonyOS%207%20%2F%20API%2026-brightgreen)
 
-本分支为 **HarmonyOS 端独立工程分支**，分支根目录就是完整的 DevEco Studio 工程（`oh-package.json5`、`build-profile.json5`、`entry/`、`AppScope/`）。当前版本为 **1.1.1（202612282054）**，工程资源 `rawfile/scripts/` 已内置最新 Web 注入脚本，拉取即可用 DevEco Studio 同步编译。
+本分支为 **HarmonyOS 端独立工程分支**，分支根目录就是完整的 DevEco Studio 工程（`oh-package.json5`、`build-profile.json5`、`entry/`、`AppScope/`）。当前版本为 **1.1.2（202612300948）**，工程资源 `rawfile/scripts/` 已内置最新 Web 注入脚本，拉取即可用 DevEco Studio 同步编译。
 
 ## 分支导航
 - 研发资料与各平台总览：[`main` 主分支](https://github.com/qqhaodong/XDL/tree/main)
@@ -29,10 +29,13 @@
   - 防弹关闭流程（幂等标记 + 30/200/600ms 多重兜底移除定时器 + 独立异常隔离），关闭后恢复竖屏。
 - **搜索** 右上角的「重置」会退出快照回放并回到 X 探索页顶部。
 - **下载队列、HUD 与列表**
+  - 媒体加入队列后会查询总大小，暂停任务保持暂停。查询遵守「仅 Wi-Fi 下载」，服务器未提供可靠长度时显示「未知」。
+  - 「同时下载任务数」可选 1～5，默认 2。新增「单任务下载线程数」，默认「智能分配」，可手动选择 1、2、4 或 8 线程。
+  - 智能模式按文件大小分配并发请求。小于 2 MiB 用 1 路，2 至不足 10 MiB 用 2 路，10 至不足 50 MiB 用 4 路，50 MiB 起用 8 路。所有任务合计最多 32 路，不支持分片时回退到单路下载。
   - 在「正在下载」页点「开始下载」，一次恢复已暂停和下载失败的任务。点「全部暂停」可暂停下载中、准备中和排队中的任务并保留进度。速度显示在总大小后面。
   - 点击下载弹出非阻塞 **HUD 加载浮层**（内外两层 `hitTestBehavior(HitTestMode.None)`），入队即消失、超时自动消失（含 12s 硬超时兜底），随后弹出与 iOS 一致的提示：`已加入队列（暂停中），可在下载页手动开始`（带 `去下载`）。
   - 再次点击已有暂停/失败任务的链接会立即恢复断点续传；已完成链接再次下载弹出「**该媒体已下载过**」二次确认框，「继续下载」则重命名再下一份、不覆盖原文件。
-  - 下载引擎采用 **2MiB Range 分块 `http.request` 写盘**（每次请求独立 `HttpRequest` 符合官方契约），配合 `total_bytes` 非负不回退更新与 15 秒孤儿任务自愈看门狗；分块超时采用 `2s/4s/8s/15s` 递进退避重连并显示「重连等待中…」。
+  - 下载时先用 256 KiB 分片确认服务器支持 Range，再并行读取最多 1 MiB 的分片。按顺序写入临时文件，暂停后从连续数据的末尾续传。分片请求中断时按 2、4、8、15 秒逐步延长重试间隔。
   - 「正在下载 / 已下载」分段使用 `@State` 快照驱动（`segUi`/`activeListUi`/`completedListUi`），列表切换互不混合；底部 Tab 角标与列表数量读同一快照严格一致；卡片每 0.5s 刷新字节和实时速度。
   - 数据库状态写采用同步 `executeSync` 后立即同步可读，彻底解决「异步写未落库、同步读读到旧状态导致任务卡 `queued:0`」的竞态。
 - **安全与续传修复**：桥接来源使用 ArkWeb 实际调用帧 URL 校验，URL authority 由标准 URL 解析，外站与跨源弹窗不会获得业务桥接权限；生产构建关闭 Web Inspector，网页桥接不暴露诊断日志与签名下载直链。Range 分块正确处理未知总长度和服务器忽略 Range 的 200 响应。
@@ -74,7 +77,7 @@
 
 ## 未签名鸿蒙客户端下载
 
-可直接从 Release 下载未签名 HAP（用你自己的调试证书签名后安装）：[`XMediaDownloader-HarmonyOS-unsigned-latest.hap`](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XMediaDownloader-HarmonyOS-unsigned-latest.hap)。
+可直接从 Release 下载未签名 HAP（用你自己的调试证书签名后安装）：[`XMediaDownloader-HarmonyOS-unsigned-latest.hap`](https://github.com/qqhaodong/XDL/releases/download/v1.1.2/XMediaDownloader-HarmonyOS-unsigned-latest.hap)。
 
 ## 构建与侧载安装
 

@@ -329,6 +329,7 @@ export class AppSettings {
   autoDownload: boolean = AppConstants.autoDownloadDefault;
   defaultQuality: string = AppConstants.defaultQualityDefault;
   maxConcurrentDownloads: number = AppConstants.maxConcurrentDownloadsDefault;
+  threadsPerDownload: number = 0; // 0 = 智能分配
   wifiOnly: boolean = AppConstants.wifiOnlyDefault;
   downloadSeg: string = 'active';
   devSimulateUpstreamFailure: boolean = false;

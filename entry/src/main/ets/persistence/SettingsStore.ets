@@ -24,7 +24,12 @@ export class SettingsStore {
         const merged = new AppSettings();
         merged.autoDownload = parsed.autoDownload;
         merged.defaultQuality = parsed.defaultQuality;
-        merged.maxConcurrentDownloads = parsed.maxConcurrentDownloads;
+        if (AppConstants.maxConcurrentDownloadsOptions.includes(parsed.maxConcurrentDownloads)) {
+          merged.maxConcurrentDownloads = parsed.maxConcurrentDownloads;
+        }
+        if (AppConstants.threadsPerDownloadOptions.includes(parsed.threadsPerDownload)) {
+          merged.threadsPerDownload = parsed.threadsPerDownload;
+        }
         merged.wifiOnly = parsed.wifiOnly;
         merged.downloadSeg = parsed.downloadSeg;
         merged.devSimulateUpstreamFailure = parsed.devSimulateUpstreamFailure;
@@ -66,7 +71,13 @@ export class SettingsStore {
   }
 
   setMaxConcurrent(n: number): void {
-    this.settings.maxConcurrentDownloads = Math.max(1, Math.min(4, n));
+    this.settings.maxConcurrentDownloads = Math.max(1, Math.min(5, n));
+    this.persistAndNotify();
+  }
+
+  setThreadsPerDownload(n: number): void {
+    if (!AppConstants.threadsPerDownloadOptions.includes(n)) return;
+    this.settings.threadsPerDownload = n;
     this.persistAndNotify();
   }
 

@@ -52,8 +52,11 @@
       1,
       2,
       3,
-      4
+      4,
+      5
     ],
+    "threadsPerDownloadOptions": [0, 1, 2, 4, 8],
+    "maxDownloadRequests": 32,
     "wifiOnlyDefault": false,
     "progressUiThrottleMs": 500,
     "progressDbFlushMs": 1000,

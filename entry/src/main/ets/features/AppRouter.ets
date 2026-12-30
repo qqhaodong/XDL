@@ -341,6 +341,7 @@ export class AppRouter implements BridgeDelegate {
     switch (key) {
       case 'quality': title = '默认下载清晰度'; break;
       case 'concurrency': title = '同时下载任务数'; break;
+      case 'threads': title = '单任务下载线程数'; break;
       case 'licenses': title = '开源许可证'; break;
       case 'legal': title = '使用与版权说明'; break;
       case 'renew': title = '侧载与调试签名说明'; break;

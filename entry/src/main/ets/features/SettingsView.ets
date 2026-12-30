@@ -13,6 +13,20 @@ export struct SettingsView {
   @State versionTapCount: number = 0;
   @State rootDirTick: number = 0;
   private lastVersionTapMs: number = 0;
+  @State taskLimit: number = SettingsStore.shared().settings.maxConcurrentDownloads;
+  @State threadLimit: number = SettingsStore.shared().settings.threadsPerDownload;
+  private unsubscribeLimits?: () => void;
+
+  aboutToAppear(): void {
+    this.unsubscribeLimits = this.settings().subscribe(() => {
+      this.taskLimit = this.settings().settings.maxConcurrentDownloads;
+      this.threadLimit = this.settings().settings.threadsPerDownload;
+    });
+  }
+
+  aboutToDisappear(): void {
+    this.unsubscribeLimits?.();
+  }
 
   private router(): AppRouter { return AppRouter.shared(); }
   private settings(): SettingsStore { return SettingsStore.shared(); }
@@ -166,8 +180,12 @@ export struct SettingsView {
             this.router().pushSettingsSub('quality');
           })
           this.divider()
-          this.chevronRow('同时下载任务数', `${this.settings().settings.maxConcurrentDownloads} 个任务`, () => {
+          this.chevronRow('同时下载任务数', `${this.taskLimit} 个任务`, () => {
             this.router().pushSettingsSub('concurrency');
+          })
+          this.divider()
+          this.chevronRow('单任务下载线程数', this.threadLimit === 0 ? '智能分配' : `${this.threadLimit} 线程`, () => {
+            this.router().pushSettingsSub('threads');
           })
           this.divider()
 
@@ -253,7 +271,7 @@ export struct SettingsView {
           Row() {
             Text('版本号与开发者设置').fontSize(15).fontColor('#111827')
             Blank()
-            Text('1.1.1（202612282054）').fontSize(13).fontColor('#6B7280')
+            Text('1.1.2（202612300948）').fontSize(13).fontColor('#6B7280')
           }
           .width('100%')
           .padding({ left: 16, right: 14, top: 13, bottom: 13 })

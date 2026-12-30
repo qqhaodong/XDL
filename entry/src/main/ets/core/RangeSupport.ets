@@ -24,6 +24,24 @@ export interface ContentRangeInfo {
 }
 
 export class RangeSupport {
+  static width(choice: number, total: number): number {
+    if (total <= 0) return 1;
+    if (choice === 1 || choice === 2 || choice === 4 || choice === 8) return choice;
+    const mib = 1024 * 1024;
+    if (total < 2 * mib) return 1;
+    if (total < 10 * mib) return 2;
+    return total < 50 * mib ? 4 : 8;
+  }
+
+  static probeLength(status: number, length: string, range: string): number {
+    if (status === 206) {
+      const cr = RangeSupport.parseContentRange(range);
+      if (cr && cr.start === 0 && cr.total !== undefined && cr.total > cr.end) return cr.total;
+    }
+    const size = Number(length);
+    return status === 200 && Number.isSafeInteger(size) && size > 0 ? size : -1;
+  }
+
   static parseContentRange(header: string | undefined): ContentRangeInfo | undefined {
     if (!header) return undefined;
     const m = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(header.trim());

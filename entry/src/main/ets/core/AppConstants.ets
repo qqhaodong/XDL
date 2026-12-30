@@ -33,7 +33,9 @@ export class AppConstants {
   static readonly defaultQualityDefault: string = 'best';
   static readonly defaultQualityOptions: string[] = ['best', '1080p', '720p', '480p'];
   static readonly maxConcurrentDownloadsDefault: number = 2;
-  static readonly maxConcurrentDownloadsOptions: number[] = [1, 2, 3, 4];
+  static readonly maxConcurrentDownloadsOptions: number[] = [1, 2, 3, 4, 5];
+  static readonly threadsPerDownloadOptions: number[] = [0, 1, 2, 4, 8];
+  static readonly maxDownloadRequests: number = 32;
   static readonly wifiOnlyDefault: boolean = false;
   static readonly progressUiThrottleMs: number = 500;
   static readonly progressDbFlushMs: number = 1000;

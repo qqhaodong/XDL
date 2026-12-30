@@ -181,6 +181,22 @@ export default function coreLogicTest() {
       expect(spoofedTweetThrew).assertTrue();
     });
 
+    it('DownloadWidthAndPausedSizeProbe', 0, () => {
+      const mib = 1024 * 1024;
+      expect(AppConstants.maxConcurrentDownloadsOptions.length).assertEqual(5);
+      expect(AppConstants.maxDownloadRequests).assertEqual(32);
+      expect(RangeSupport.width(8, -1)).assertEqual(1);
+      expect(RangeSupport.width(0, 2 * mib - 1)).assertEqual(1);
+      expect(RangeSupport.width(0, 2 * mib)).assertEqual(2);
+      expect(RangeSupport.width(0, 10 * mib)).assertEqual(4);
+      expect(RangeSupport.width(0, 50 * mib)).assertEqual(8);
+      expect(RangeSupport.width(1, 60 * mib)).assertEqual(1);
+      expect(RangeSupport.probeLength(200, '12345', '')).assertEqual(12345);
+      expect(RangeSupport.probeLength(206, '1', 'bytes 0-0/45678')).assertEqual(45678);
+      expect(RangeSupport.probeLength(206, '1', 'bytes 0-0/*')).assertEqual(-1);
+      expect(RangeSupport.probeLength(403, '1', '')).assertEqual(-1);
+    });
+
     it('RangeSupport_206UsesContentRangeDenominatorAnd200Truncates', 0, () => {
       const plan206 = RangeSupport.makePlan(206, 1024, '2048', 'bytes 1024-3071/10485760');
       expect(plan206.totalBytes).assertEqual(10485760); // Denominator, NOT Content-Length=2048

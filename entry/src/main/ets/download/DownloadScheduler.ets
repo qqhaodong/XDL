@@ -8,7 +8,7 @@ import { DownloadDao, BatchEnqueueResult } from '../persistence/DownloadDao';
 import { SettingsStore } from '../persistence/SettingsStore';
 import { SessionManager } from '../session/SessionManager';
 import { ParseEngine } from '../parse/ParseEngine';
-import { TransferWorker, TransferOutcome, WorkerOutcomeKind } from './TransferEngine';
+import { TransferWorker, TransferOutcome, WorkerOutcomeKind, probeSize } from './TransferEngine';
 import { StorageExporter } from './StorageExporter';
 import { DiagnosticsKit } from '../diagnostics/DiagnosticsKit';
 
@@ -65,6 +65,33 @@ export class DownloadScheduler {
   private ignoreWifiOnceIds: Map<string, boolean> = new Map<string, boolean>();
   private pauseRequestedIds: Map<string, PauseReason> = new Map<string, PauseReason>();
   private started: boolean = false;
+  private probed: Set<string> = new Set<string>();
+  private probing: number = 0;
+
+  private probeSizes(): void {
+    if (!isOnlineNow() || (SettingsStore.shared().settings.wifiOnly && !isOnWiFiNow())) return;
+    for (let i = 0; i < this.tasks.length && this.probing < 2; i++) {
+      const task = this.tasks[i];
+      if (task.status !== TaskStatus.Paused && task.status !== TaskStatus.Queued) continue;
+      if (task.totalBytes > 0 || task.downloadedBytes > 0 || task.pendingSave ||
+          this.probed.has(task.id) || this.activeLoops.has(task.id)) continue;
+      this.probed.add(task.id);
+      this.probing++;
+      const url = task.kind === MediaKind.Image ? RangeSupport.imageFallbackLadder(task.remoteUrl)[0] : task.remoteUrl;
+      probeSize(url).then((bytes: number) => {
+        const current = DownloadDao.shared().fetchById(task.id);
+        if (bytes > 0 && current && current.remoteUrl === task.remoteUrl && !this.activeLoops.has(task.id) &&
+            (current.status === TaskStatus.Paused || current.status === TaskStatus.Queued) &&
+            current.downloadedBytes === 0 && current.totalBytes <= 0 && !current.pendingSave) {
+          DownloadDao.shared().updateProgress(task.id, 0, bytes);
+          this.refreshFromDB();
+        }
+      }).catch(() => {}).finally(() => {
+        this.probing--;
+        this.probeSizes();
+      });
+    }
+  }
   private netTimerId: number = -1;
   private listeners: Array<() => void> = [];
   private lastOnline: boolean = true;
@@ -281,6 +308,7 @@ export class DownloadScheduler {
     for (let i = 0; i < result.addedTasks.length; i++) tIds.push(result.addedTasks[i].tweetId);
     if (this.onTasksChangedForTweet !== undefined) this.onTasksChangedForTweet(tIds);
     if (auto) this.kick();
+    else this.probeSizes();
     if (sourceToast && result.addedTasks.length > 0 && this.onToast !== undefined) {
       this.onToast(auto ? `已开始下载（${result.addedTasks.length} 项）` : `已加入队列（暂停中）`);
     }
@@ -370,6 +398,7 @@ export class DownloadScheduler {
       const t = DownloadDao.shared().fetchById(ids[i]);
       if (t === undefined) continue;
       this.cancelWorkerOnly(t.id);
+      this.probed.delete(t.id);
       if (deleteOriginalFiles && t.isCompleted()) {
         const ok = StorageExporter.shared().deleteExportedFile(t);
         if (!ok) failedFiles.push(t.fileName);
@@ -408,7 +437,7 @@ export class DownloadScheduler {
 
     let runningSlots = this.activeLoops.size;
     for (let i = 0; i < fresh.length; i++) {
-      if (runningSlots >= s.maxConcurrentDownloads) break;
+      if (runningSlots >= Math.min(5, s.maxConcurrentDownloads)) break;
       const t = fresh[i];
       if (this.activeLoops.has(t.id)) continue;
       if (!this.isEligibleForSlot(t, s.wifiOnly, wifi)) continue;
@@ -416,6 +445,7 @@ export class DownloadScheduler {
       this.runTaskLoop(t.id);
     }
     this.refreshFromDB();
+    this.probeSizes();
   }
 
   private async runTaskLoop(id: string): Promise<void> {
@@ -457,7 +487,7 @@ export class DownloadScheduler {
           const worker = new TransferWorker(id, urlToUse, urlsToPass, startTier, (p) => {
             // UI progress in memory; DB already flushed per chunk by worker
             this.patchTaskInMemory(id, p.downloadedBytes, p.totalBytes, p.speedBytesPerSec);
-          });
+          }, SettingsStore.shared().settings.threadsPerDownload, rangeResetDone);
           this.workers.set(id, worker);
           const outcome: TransferOutcome = await worker.run();
           this.workers.delete(id);

@@ -393,7 +393,7 @@ export class DownloadDao {
       if (bytes !== t.downloadedBytes) {
         this.updateProgress(t.id, bytes, t.totalBytes);
       }
-      const totalDone = (t.totalBytes > 0 && bytes >= t.totalBytes) || t.pendingSave;
+      const totalDone = (t.totalBytes > 0 && bytes === t.totalBytes) || t.pendingSave;
       if (totalDone) {
         this.updateStatus(t.id, TaskStatus.PendingAuth, undefined, undefined, undefined, true);
         continue;

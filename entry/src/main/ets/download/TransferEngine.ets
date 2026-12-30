@@ -1,7 +1,7 @@
 import { http } from '@kit.NetworkKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { AppConstants } from '../core/AppConstants';
-import { RangeSupport, PlanAction, TransferPlan } from '../core/RangeSupport';
+import { RangeSupport } from '../core/RangeSupport';
 import { DownloadDao } from '../persistence/DownloadDao';
 import { DiagnosticsKit } from '../diagnostics/DiagnosticsKit';
 
@@ -46,419 +46,355 @@ function headerString(headers: Object | undefined, key: string): string {
   return '';
 }
 
-/**
- * Chunked Range download worker using @kit.NetworkKit http.request (ARRAY_BUFFER) + fileIo.
- * Why not http.requestInStream: on ArkWeb/HarmonyOS the requestInStream Promise resolves at EOF (not headers),
- * which delayed file creation until the whole stream was buffered in RAM. Fixed 2 MiB Range chunks via http.request
- * give immediate status codes per chunk, bounded memory (<=2 MiB body per chunk), real-time progress and instant cancel.
- * Never sends cross-site Referer and never sends X cookies.
- */
-export class TransferWorker {
-  private static readonly CHUNK_BYTES: number = 2 * 1024 * 1024; // 2 MiB per request (fewer connection setups per MB)
-  private static readonly HTTP_MAX_LIMIT: number = 32 * 1024 * 1024;
+// FIFO shared by all transfers, retries and metadata probes. A request owns one slot until destroy.
+export class RequestPool {
+  private static active: Set<http.HttpRequest> = new Set<http.HttpRequest>();
+  private static waiting: Array<() => void> = [];
 
+  static async acquire(): Promise<http.HttpRequest> {
+    if (RequestPool.active.size + RequestPool.reserved >= AppConstants.maxDownloadRequests) {
+      await new Promise<void>((resolve: () => void) => { RequestPool.waiting.push(resolve); });
+      RequestPool.reserved--;
+    }
+    const request = http.createHttp();
+    RequestPool.active.add(request);
+    return request;
+  }
+
+  private static reserved: number = 0;
+
+  static release(request: http.HttpRequest): void {
+    if (!RequestPool.active.delete(request)) return;
+    try { request.destroy(); } catch (e) {}
+    const next = RequestPool.waiting.shift();
+    if (next !== undefined) {
+      RequestPool.reserved++;
+      next();
+    }
+  }
+}
+
+export async function probeSize(url: string): Promise<number> {
+  for (let i = 0; i < 2; i++) {
+    const request = await RequestPool.acquire();
+    try {
+      const headers: Record<string, string> = {
+        'User-Agent': AppConstants.userAgent, 'Accept-Encoding': 'identity'
+      };
+      if (i === 1) headers['Range'] = 'bytes=0-0';
+      const response = await request.request(url, {
+        method: i === 0 ? http.RequestMethod.HEAD : http.RequestMethod.GET,
+        header: headers, usingCache: false, maxLimit: 1024,
+        expectDataType: http.HttpDataType.ARRAY_BUFFER, connectTimeout: 6000, readTimeout: 6000
+      });
+      if (headerString(response.header, 'content-type').includes('text/html')) continue;
+      const length = RangeSupport.probeLength(Number(response.responseCode),
+        headerString(response.header, 'content-length'), headerString(response.header, 'content-range'));
+      if (length > 0) return length;
+    } catch (e) {
+      // A refused HEAD or missing length does not change the queue state.
+    } finally {
+      RequestPool.release(request);
+    }
+  }
+  return -1;
+}
+
+class Chunk {
+  start: number;
+  end: number;
+  response?: http.HttpResponse;
+  error: string = '';
+  tooLarge: boolean = false;
+
+  constructor(start: number, end: number) {
+    this.start = start;
+    this.end = end;
+  }
+}
+
+function writeAll(fd: number, data: ArrayBuffer): void {
+  let written = 0;
+  while (written < data.byteLength) {
+    const n = fileIo.writeSync(fd, written === 0 ? data : data.slice(written));
+    if (n <= 0) throw new Error('写入临时文件失败');
+    written += n;
+  }
+}
+
+// Keep only a bounded window in memory. Commit completed ranges in order so file length is a safe resume offset.
+export class TransferWorker {
+  private static readonly CHUNK_BYTES: number = 1024 * 1024;
   private taskId: string;
+  private currentUrl: string;
   private partPath: string;
   private imageFallbackList: string[];
   private imageTierIndex: number;
-  private currentUrl: string;
-
-  private req: http.HttpRequest | undefined = undefined;
-  private cancelRequested: boolean = false;
+  private threads: number;
+  private forceFull: boolean;
+  private requests: Set<http.HttpRequest> = new Set<http.HttpRequest>();
   private delivered: boolean = false;
-  private writeOffset: number = 0;
-  private plan: TransferPlan = new TransferPlan(PlanAction.OverwriteTruncate, 0, -1, 'init');
-  private fileOpened: boolean = false;
+  private offset: number;
+  private total: number = -1;
+  private validator: string = '';
   private fd: number = -1;
-  private windowStartMs: number = Date.now();
-  private windowStartBytes: number = 0;
-  private finishFn: ((o: TransferOutcome) => void) | undefined = undefined;
+  private sampleStart: number = Date.now();
+  private sampleBytes: number;
+  private speed: number = 0;
   private onProgress: (p: TransferProgress) => void;
+  private finishFn?: (o: TransferOutcome) => void;
 
-  constructor(
-    taskId: string,
-    remoteUrl: string,
-    imageFallbackUrls: string[],
-    startTier: number,
-    onProgress: (p: TransferProgress) => void
-  ) {
+  constructor(taskId: string, remoteUrl: string, imageFallbackUrls: string[], startTier: number,
+    onProgress: (p: TransferProgress) => void, threads: number = 0, forceFull: boolean = false) {
     this.taskId = taskId;
-    this.partPath = DownloadDao.shared().partialFilePath(taskId);
     this.currentUrl = remoteUrl;
-    this.imageFallbackList = imageFallbackUrls.length > 0 ? imageFallbackUrls : [remoteUrl];
-    this.imageTierIndex = Math.max(0, Math.min(startTier, this.imageFallbackList.length - 1));
+    this.partPath = DownloadDao.shared().partialFilePath(taskId);
+    this.imageFallbackList = imageFallbackUrls;
+    this.imageTierIndex = startTier;
+    this.threads = threads;
+    this.forceFull = forceFull;
     this.onProgress = onProgress;
-    // Preserve previously known totalBytes immediately on resume so UI never falls back to "unknown size / 获取大小…"
-    const existing = DownloadDao.shared().fetchById(taskId);
-    if (existing !== undefined && existing.totalBytes > 0) {
-      this.plan = new TransferPlan(PlanAction.Append, DownloadDao.shared().partialBytes(taskId), existing.totalBytes, 'resume-known-total');
-    }
-  }
-
-  requestCancel(): void {
-    this.cancelRequested = true;
-    try {
-      if (this.req !== undefined) this.req.destroy();
-    } catch (e) {}
-    // Safety: resolve cancellation within 1.2s even if native request never rejects after destroy()
-    setTimeout(() => {
-      if (this.delivered) return;
-      this.closeFd();
-      this.deliver({
-        kind: WorkerOutcomeKind.CancelledByPause, httpStatus: 0, message: '已暂停',
-        nextImageUrl: this.currentUrl, nextImageTier: this.imageTierIndex
-      });
-    }, 1200);
-  }
-
-  private closeFd(): void {
-    if (this.fd >= 0) {
-      try { fileIo.closeSync(this.fd); } catch (e) {}
-      this.fd = -1;
-    }
-  }
-
-  private deliver(o: TransferOutcome): void {
-    if (this.delivered) return;
-    this.delivered = true;
-    this.closeFd();
-    try { if (this.req !== undefined) this.req.destroy(); } catch (e) {}
-    this.req = undefined;
-    if (this.finishFn !== undefined) this.finishFn(o);
+    this.offset = DownloadDao.shared().partialBytes(taskId);
+    this.sampleBytes = this.offset;
   }
 
   run(): Promise<TransferOutcome> {
-    return new Promise<TransferOutcome>((resolve: (o: TransferOutcome) => void) => {
+    return new Promise<TransferOutcome>((resolve: (outcome: TransferOutcome) => void) => {
       this.finishFn = resolve;
-      this.executeChunks().catch((e: Error) => {
-        const msg = e instanceof Error ? e.message : '下载循环异常';
-        DiagnosticsKit.shared().log('download', `下载循环未捕获异常 task=${this.taskId.substring(0, 8)} msg=${msg}`);
-        DownloadDao.shared().updateProgress(this.taskId, DownloadDao.shared().partialBytes(this.taskId), this.plan.totalBytes);
-        this.deliver({
-          kind: WorkerOutcomeKind.TransientError, httpStatus: 0, message: msg,
-          nextImageUrl: this.currentUrl, nextImageTier: this.imageTierIndex
-        });
+      this.download().catch((e: Error) => {
+        this.finish(WorkerOutcomeKind.TransientError, 0, e.message || '下载中断');
       });
     });
   }
 
-  private advanceImageTier(): boolean {
-    if (this.imageTierIndex + 1 >= this.imageFallbackList.length) return false;
-    this.imageTierIndex++;
-    this.closeFd();
-    DownloadDao.shared().removePartialFile(this.taskId); // Switching image content tier MUST restart from 0
-    this.fileOpened = false;
-    this.currentUrl = this.imageFallbackList[this.imageTierIndex];
-    this.deliver({
-      kind: WorkerOutcomeKind.NeedImageFallback, httpStatus: 0, message: '切换清晰度档位',
-      nextImageUrl: this.currentUrl, nextImageTier: this.imageTierIndex
-    });
-    return true;
+  requestCancel(): void {
+    this.finish(WorkerOutcomeKind.CancelledByPause, 0, '已暂停');
   }
 
-  private deliverCancelled(): void {
-    this.closeFd();
+  private closeFile(): void {
+    if (this.fd < 0) return;
+    try { fileIo.closeSync(this.fd); } catch (e) {}
+    this.fd = -1;
+  }
+
+  private finish(kind: WorkerOutcomeKind, status: number, message: string): void {
+    if (this.delivered) return;
+    this.delivered = true;
+    this.closeFile();
+    this.requests.forEach((request: http.HttpRequest) => { RequestPool.release(request); });
+    this.requests.clear();
+    if (this.forceFull) {
+      try { fileIo.unlinkSync(this.partPath + '.full'); } catch (e) {}
+    }
     const actual = DownloadDao.shared().partialBytes(this.taskId);
-    DownloadDao.shared().updateProgress(this.taskId, actual, this.plan.totalBytes);
-    this.deliver({
-      kind: WorkerOutcomeKind.CancelledByPause, httpStatus: 0, message: '已暂停',
-      nextImageUrl: this.currentUrl, nextImageTier: this.imageTierIndex
-    });
-  }
-
-  private ensureFileOpen(status: number, curOffset: number): boolean {
-    const contentLength = headerString(this.respHeader, 'content-length');
-    const contentRange = headerString(this.respHeader, 'content-range');
-    let plan: TransferPlan;
-    try {
-      plan = RangeSupport.makePlan(status, curOffset, contentLength, contentRange);
-    } catch (e) {
-      this.closeFd();
-      this.deliver({
-        kind: WorkerOutcomeKind.RangeMismatch, httpStatus: status, message: 'Range 起点不匹配',
-        nextImageUrl: this.currentUrl, nextImageTier: this.imageTierIndex
-      });
-      return false;
+    if (kind === WorkerOutcomeKind.Finished && (actual <= 0 || actual !== this.total)) {
+      kind = WorkerOutcomeKind.TransientError;
+      message = '文件大小不匹配';
     }
-    const partDir = DownloadDao.shared().partialDir();
-    try { if (!fileIo.accessSync(partDir)) fileIo.mkdirSync(partDir, true); } catch (e) {}
-    try {
-      if (plan.action === PlanAction.Append) {
-        if (this.fd < 0) {
-          const f = fileIo.openSync(this.partPath, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE);
-          this.fd = f.fd;
-          this.writeOffset = plan.writeOffset;
-          fileIo.lseek(this.fd, this.writeOffset);
-        }
-        this.fileOpened = true;
-        this.plan = plan;
-        return true;
-      }
-      if (this.fd >= 0) this.closeFd();
-      if (plan.action === PlanAction.OverwriteTruncate) {
-        if (plan.action === PlanAction.OverwriteTruncate && curOffset > 0) {
-          DiagnosticsKit.shared().log('download', `服务端返回 200 忽略 Range，已清空重下 task=${this.taskId.substring(0, 8)}`);
-        }
-        const f = fileIo.openSync(this.partPath, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
-        this.fd = f.fd;
-        fileIo.truncateSync(this.fd, 0);
-        this.writeOffset = 0;
-      }
-      fileIo.lseek(this.fd, this.writeOffset);
-      this.plan = plan;
-      this.fileOpened = true;
-      this.windowStartMs = Date.now();
-      this.windowStartBytes = this.writeOffset;
-      this.onProgress({ downloadedBytes: this.writeOffset, totalBytes: plan.totalBytes, speedBytesPerSec: 0 });
-      DiagnosticsKit.shared().log('download', `分块文件已就绪 task=${this.taskId.substring(0, 8)} status=${status} 起点=${this.writeOffset} 预期总大小=${plan.totalBytes}`);
-      return true;
-    } catch (e) {
-      this.closeFd();
-      this.deliver({
-        kind: WorkerOutcomeKind.TransientError, httpStatus: status, message: '打开临时文件失败',
-        nextImageUrl: this.currentUrl, nextImageTier: this.imageTierIndex
-      });
-      return false;
+    DownloadDao.shared().updateProgress(this.taskId, actual, this.total);
+    if (this.finishFn !== undefined) {
+      this.finishFn({ kind: kind, httpStatus: status, message: message,
+        nextImageUrl: this.currentUrl, nextImageTier: this.imageTierIndex });
     }
   }
 
-  private respHeader: Object | undefined = undefined;
-
-  private writeBuf(buf: ArrayBuffer): boolean {
-    if (this.cancelRequested || this.delivered) return false;
-    if (this.fd < 0 || buf.byteLength === 0) return true;
-    try {
-      fileIo.lseek(this.fd, this.writeOffset);
-      let writtenTotal = 0;
-      while (writtenTotal < buf.byteLength) {
-        const slice = buf.slice(writtenTotal, buf.byteLength);
-        const n = fileIo.writeSync(this.fd, slice);
-        if (n <= 0) throw new Error('writeSync returned 0');
-        writtenTotal += n;
-      }
-      this.writeOffset += buf.byteLength;
-      return true;
-    } catch (e) {
-      DownloadDao.shared().updateProgress(this.taskId, DownloadDao.shared().partialBytes(this.taskId), this.plan.totalBytes);
-      this.deliver({
-        kind: WorkerOutcomeKind.TransientError, httpStatus: 0, message: '写入沙箱临时文件失败',
-        nextImageUrl: this.currentUrl, nextImageTier: this.imageTierIndex
-      });
-      return false;
-    }
-  }
-
-  private reportProgress(): void {
-    const now = Date.now();
-    const elapsedSec = (now - this.windowStartMs) / 1000.0;
-    let speed = 0;
-    if (elapsedSec >= 0.4) {
-      speed = (this.writeOffset - this.windowStartBytes) / Math.max(0.1, elapsedSec);
-      this.windowStartMs = now;
-      this.windowStartBytes = this.writeOffset;
-    }
-    DownloadDao.shared().updateProgress(this.taskId, this.writeOffset, this.plan.totalBytes);
-    this.onProgress({ downloadedBytes: this.writeOffset, totalBytes: this.plan.totalBytes, speedBytesPerSec: speed });
-  }
-
-  private finishSuccess(): void {
-    this.closeFd();
-    const finalTotal = this.plan.totalBytes > 0 ? Math.max(this.plan.totalBytes, this.writeOffset) : this.writeOffset;
-    if (this.writeOffset >= finalTotal || finalTotal <= 0) {
-      // exact or unknown-total EOF: mark completed size = writeOffset
-      DownloadDao.shared().updateProgress(this.taskId, this.writeOffset, this.writeOffset);
+  private httpFailure(status: number): void {
+    if ((status === 403 || status === 404) && this.imageTierIndex + 1 < this.imageFallbackList.length) {
+      this.closeFile();
+      DownloadDao.shared().removePartialFile(this.taskId);
+      this.currentUrl = this.imageFallbackList[++this.imageTierIndex];
+      this.finish(WorkerOutcomeKind.NeedImageFallback, status, '切换清晰度档位');
+    } else if (status === 403) {
+      this.finish(WorkerOutcomeKind.NeedUrlRefresh, status, '直链已过期');
     } else {
-      DownloadDao.shared().updateProgress(this.taskId, this.writeOffset, finalTotal);
+      this.finish(WorkerOutcomeKind.HttpError, status, 'HTTP ' + status);
     }
-    DiagnosticsKit.shared().log('download', `CDN分块下载完成 task=${this.taskId.substring(0, 8)} 总字节=${this.writeOffset}`);
-    this.deliver({
-      kind: WorkerOutcomeKind.Finished, httpStatus: 200, message: '',
-      nextImageUrl: this.currentUrl, nextImageTier: this.imageTierIndex
-    });
   }
 
-  private async executeChunks(): Promise<void> {
-    const shortId = this.taskId.substring(0, 8);
+  private report(): void {
+    const now = Date.now();
+    if (now - this.sampleStart >= 400) {
+      this.speed = (this.offset - this.sampleBytes) * 1000 / (now - this.sampleStart);
+      this.sampleStart = now;
+      this.sampleBytes = this.offset;
+    }
+    DownloadDao.shared().updateProgress(this.taskId, this.offset, this.total);
+    this.onProgress({ downloadedBytes: this.offset, totalBytes: this.total, speedBytesPerSec: this.speed });
+  }
+
+  private async fetch(start: number, end: number): Promise<Chunk> {
+    const chunk = new Chunk(start, end);
+    const headers: Record<string, string> = {
+      'User-Agent': AppConstants.userAgent, 'Accept': AppConstants.acceptHeaderValue,
+      'Accept-Encoding': 'identity', 'Range': 'bytes=' + start + '-' + end
+    };
+    if (this.validator.length > 0) headers['If-Range'] = this.validator;
     const backoffs: number[] = [2000, 4000, 8000, 15000];
-    let firstLogged = false;
-    while (!this.cancelRequested && !this.delivered) {
-      let curOffset = DownloadDao.shared().partialBytes(this.taskId);
-      if (this.fileOpened) curOffset = this.writeOffset;
-
-      if (this.plan.totalBytes > 0 && curOffset >= this.plan.totalBytes) {
-        this.finishSuccess();
-        return;
+    for (let i = 0; !this.delivered && i <= backoffs.length; i++) {
+      const request = await RequestPool.acquire();
+      if (this.delivered) {
+        RequestPool.release(request);
+        return chunk;
       }
-
-      const start = curOffset;
-      let end = curOffset + TransferWorker.CHUNK_BYTES - 1;
-      if (this.plan.totalBytes > 0 && end >= this.plan.totalBytes) end = this.plan.totalBytes - 1;
-      const expectedLen = end - start + 1;
-
-      const headers: Record<string, string> = {
-        'User-Agent': AppConstants.userAgent,
-        'Accept': AppConstants.acceptHeaderValue,
-        'Range': `bytes=${start}-${end}`
-      };
-      const opt: http.HttpRequestOptions = {
-        method: http.RequestMethod.GET,
-        header: headers,
-        usingCache: false,
-        expectDataType: http.HttpDataType.ARRAY_BUFFER,
-        maxLimit: TransferWorker.HTTP_MAX_LIMIT,
-        connectTimeout: 12000,
-        readTimeout: 30000
-      };
-
-      let chunkDone = false;
-      let lastMsg = '';
-      for (let attempt = 0; attempt < 5 && !this.cancelRequested && !this.delivered; attempt++) {
-        // Official contract: one HttpRequest instance per request, destroy after use (never reuse a HttpRequest object).
-        const activeReq = http.createHttp();
-        this.req = activeReq;
-        try {
-          if (!firstLogged) {
-            firstLogged = true;
-            DiagnosticsKit.shared().log('download', `发起CDN分块请求 task=${shortId} bytes=${start}-${end} url=${this.currentUrl.substring(0, 80)}`);
-          }
-          const resp = await activeReq.request(this.currentUrl, opt);
-          try { activeReq.destroy(); } catch (e) {}
-          if (this.req === activeReq) this.req = undefined;
-
-          if (this.cancelRequested || this.delivered) {
-            this.deliverCancelled();
-            return;
-          }
-
-          const status = Number(resp.responseCode);
-          this.respHeader = resp.header;
-          if (status === 416 && this.plan.totalBytes <= 0) {
-            const total = RangeSupport.parseUnsatisfiedContentRangeTotal(headerString(resp.header, 'content-range'));
-            if (total !== undefined && total === start) {
-              this.writeOffset = start;
-              this.plan = new TransferPlan(PlanAction.Append, start, total, '416 确认未知总长度下载完成');
-              this.finishSuccess();
-              return;
-            }
-          }
-          if (status === 403) {
-            this.closeFd();
-            if (this.imageFallbackList.length > 1 && this.imageTierIndex < this.imageFallbackList.length - 1) {
-              this.advanceImageTier();
-            } else {
-              DownloadDao.shared().updateProgress(this.taskId, this.fileOpened ? this.writeOffset : DownloadDao.shared().partialBytes(this.taskId), this.plan.totalBytes);
-              this.deliver({
-                kind: WorkerOutcomeKind.NeedUrlRefresh, httpStatus: 403, message: '直链已过期（403）',
-                nextImageUrl: this.currentUrl, nextImageTier: this.imageTierIndex
-              });
-            }
-            return;
-          }
-          if (status === 404 && this.imageFallbackList.length > 1 && this.imageTierIndex < this.imageFallbackList.length - 1) {
-            this.advanceImageTier();
-            return;
-          }
-          if (status !== 200 && status !== 206) {
-            this.closeFd();
-            DownloadDao.shared().updateProgress(this.taskId, this.fileOpened ? this.writeOffset : DownloadDao.shared().partialBytes(this.taskId), this.plan.totalBytes);
-            this.deliver({
-              kind: WorkerOutcomeKind.HttpError, httpStatus: status, message: `HTTP ${status}`,
-              nextImageUrl: this.currentUrl, nextImageTier: this.imageTierIndex
-            });
-            return;
-          }
-
-          if (!this.ensureFileOpen(status, start)) {
-            if (!this.delivered) {
-              this.deliver({
-                kind: WorkerOutcomeKind.RangeMismatch, httpStatus: status, message: 'Range 状态异常',
-                nextImageUrl: this.currentUrl, nextImageTier: this.imageTierIndex
-              });
-            }
-            return;
-          }
-
-          const buf = resp.result as ArrayBuffer;
-          const blen = (buf !== undefined && buf !== null && typeof buf.byteLength === 'number') ? buf.byteLength : 0;
-          if (blen === 0) {
-            this.closeFd();
-            DownloadDao.shared().updateProgress(this.taskId, this.writeOffset, this.plan.totalBytes);
-            if (this.plan.totalBytes <= 0) {
-              this.finishSuccess();
-            } else {
-              this.deliver({
-                kind: WorkerOutcomeKind.TransientError, httpStatus: status, message: '服务端返回空数据分片',
-                nextImageUrl: this.currentUrl, nextImageTier: this.imageTierIndex
-              });
-            }
-            return;
-          }
-
-          if (!this.writeBuf(buf)) return;
-          this.reportProgress();
-
-          if (status === 200) {
-            this.finishSuccess();
-            return;
-          }
-          if (this.plan.totalBytes > 0 && this.writeOffset >= this.plan.totalBytes) {
-            this.finishSuccess();
-            return;
-          }
-          if (blen < expectedLen) {
-            this.plan.totalBytes = this.writeOffset;
-            this.finishSuccess();
-            return;
-          }
-          chunkDone = true;
-          break;
-        } catch (e) {
-          // Drop broken/timed-out connection so the next retry opens a clean connection instead of reusing a dead one
-          try { activeReq.destroy(); } catch (e2) {}
-          if (this.req === activeReq) this.req = undefined;
-          if (this.cancelRequested || this.delivered) {
-            if (!this.delivered) this.deliverCancelled();
-            return;
-          }
-          let msg = '';
-          try { msg = JSON.stringify(e); } catch (_) {}
-          if (msg.length === 0 || msg === '{}') msg = e instanceof Error ? e.message : '网络请求失败';
-          lastMsg = msg;
-          DownloadDao.shared().updateProgress(this.taskId, this.fileOpened ? this.writeOffset : DownloadDao.shared().partialBytes(this.taskId), this.plan.totalBytes);
-          if (attempt < 4) {
-            const delay = backoffs[attempt];
-            DownloadDao.shared().updateProgress(this.taskId, this.fileOpened ? this.writeOffset : DownloadDao.shared().partialBytes(this.taskId), this.plan.totalBytes);
-            DiagnosticsKit.shared().log('download', `分块超时/中断，退避重连(${attempt + 1}/4 等${delay}ms) task=${shortId} offset=${start} err=${msg.substring(0, 120)}`);
-            // Notify UI waiting state via speed callback = -1 (reconnect backoff indicator)
-            this.onProgress({ downloadedBytes: this.fileOpened ? this.writeOffset : DownloadDao.shared().partialBytes(this.taskId), totalBytes: this.plan.totalBytes, speedBytesPerSec: -1 });
-            await new Promise<void>((resolve: () => void) => { setTimeout(resolve, delay); });
-            if (this.cancelRequested || this.delivered) {
-              if (!this.delivered) this.deliverCancelled();
-              return;
-            }
-            this.onProgress({ downloadedBytes: this.fileOpened ? this.writeOffset : DownloadDao.shared().partialBytes(this.taskId), totalBytes: this.plan.totalBytes, speedBytesPerSec: 0 });
-          } else {
-            DiagnosticsKit.shared().log('download', `分块5次尝试均失败 task=${shortId} offset=${start} err=${msg.substring(0, 160)}`);
-          }
-        }
-      }
-
-      if (this.cancelRequested) {
-        this.deliverCancelled();
-        return;
-      }
-      if (this.delivered) return;
-      if (!chunkDone) {
-        this.closeFd();
-        this.deliver({
-          kind: WorkerOutcomeKind.TransientError, httpStatus: 0, message: `网络超时（已自动重试）：${lastMsg.substring(0, 100)}`,
-          nextImageUrl: this.currentUrl, nextImageTier: this.imageTierIndex
+      this.requests.add(request);
+      try {
+        chunk.response = await request.request(this.currentUrl, {
+          method: http.RequestMethod.GET, header: headers, usingCache: false,
+          expectDataType: http.HttpDataType.ARRAY_BUFFER, maxLimit: TransferWorker.CHUNK_BYTES,
+          connectTimeout: 12000, readTimeout: 30000
         });
+        return chunk;
+      } catch (e) {
+        chunk.error = JSON.stringify(e) || '网络请求失败';
+        if (chunk.error.includes('2300063') || (e instanceof Error && e.message.includes('Maximum file size'))) {
+          chunk.tooLarge = true;
+          return chunk;
+        }
+      } finally {
+        this.requests.delete(request);
+        RequestPool.release(request);
+      }
+      if (this.delivered || i === backoffs.length) break;
+      if (start === this.offset) {
+        this.onProgress({ downloadedBytes: this.offset, totalBytes: this.total, speedBytesPerSec: -1 });
+      }
+      DiagnosticsKit.shared().log('download', '重试分片 offset=' + start + ' delay=' + backoffs[i]);
+      await new Promise<void>((resolve: () => void) => { setTimeout(resolve, backoffs[i]); });
+    }
+    return chunk;
+  }
+
+  private async download(): Promise<void> {
+    const dir = DownloadDao.shared().partialDir();
+    if (!fileIo.accessSync(dir)) fileIo.mkdirSync(dir, true);
+    if (this.forceFull) {
+      await this.fullDownload();
+      return;
+    }
+    const pending: Array<Promise<Chunk>> = [];
+    let next = this.offset;
+    let first = true;
+    while (!this.delivered) {
+      const limit = RangeSupport.width(this.threads, this.total);
+      while (pending.length < limit && (this.total < 0 || next < this.total)) {
+        const size = first ? AppConstants.downloadChunkSizeBytes : TransferWorker.CHUNK_BYTES;
+        const end = this.total > 0 ? Math.min(this.total, next + size) - 1 : next + size - 1;
+        pending.push(this.fetch(next, end));
+        next = end + 1;
+      }
+      const chunk = await pending.shift()!;
+      if (this.delivered) return;
+      const resp = chunk.response;
+      if (resp === undefined) {
+        this.finish(chunk.tooLarge ? WorkerOutcomeKind.RangeMismatch : WorkerOutcomeKind.TransientError,
+          0, chunk.tooLarge ? '服务端忽略分片范围' : '分片请求失败 ' + chunk.error.substring(0, 80));
         return;
       }
+      const status = Number(resp.responseCode);
+      const range = headerString(resp.header, 'content-range');
+      if (status === 416 && this.total < 0 && this.offset > 0 &&
+          RangeSupport.parseUnsatisfiedContentRangeTotal(range) === this.offset) {
+        this.total = this.offset;
+        this.finish(WorkerOutcomeKind.Finished, status, '');
+        return;
+      }
+      if (status === 416 || status === 400 || (status === 200 && !first)) {
+        this.finish(WorkerOutcomeKind.RangeMismatch, status, '服务端不支持分片下载');
+        return;
+      }
+      if (status !== 200 && status !== 206) {
+        this.httpFailure(status);
+        return;
+      }
+      const data = resp.result as ArrayBuffer;
+      const len = Number(headerString(resp.header, 'content-length'));
+      if (!data || !data.byteLength || (len > 0 && data.byteLength !== len) ||
+          headerString(resp.header, 'content-type').includes('text/html')) {
+        this.finish(WorkerOutcomeKind.TransientError, status, '服务端返回的分片无效');
+        return;
+      }
+      if (status === 206) {
+        const cr = RangeSupport.parseContentRange(range);
+        const tag = headerString(resp.header, 'etag');
+        if (!cr || chunk.start !== this.offset || cr.start !== chunk.start || cr.end > chunk.end ||
+            cr.end - cr.start + 1 !== data.byteLength || (this.total > 0 && cr.total !== this.total) ||
+            (cr.total !== undefined && cr.end !== Math.min(chunk.end, cr.total - 1)) ||
+            (this.validator.length > 0 && tag.length > 0 && this.validator !== tag)) {
+          this.finish(WorkerOutcomeKind.RangeMismatch, status, '分片范围不匹配');
+          return;
+        }
+        if (first && !tag.startsWith('W/')) this.validator = tag;
+        this.total = cr.total ?? -1;
+      } else {
+        this.offset = 0;
+        this.sampleBytes = 0;
+        this.total = data.byteLength;
+      }
+      if (first) {
+        this.fd = fileIo.openSync(this.partPath, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE).fd;
+        if (status === 200) fileIo.truncateSync(this.fd, 0);
+        fileIo.lseek(this.fd, this.offset);
+        first = false;
+      }
+      writeAll(this.fd, data);
+      this.offset += data.byteLength;
+      this.report();
+      if (this.offset === this.total) {
+        this.finish(WorkerOutcomeKind.Finished, status, '');
+        return;
+      }
+      if (pending.length === 0) next = this.offset;
     }
-    if (!this.delivered) {
-      this.deliverCancelled();
+  }
+
+  // Streaming fallback for CDNs which ignore Range, including bodies larger than maxLimit.
+  // Status is only final at EOF. Never let an error page become a resumable .part.
+  private async fullDownload(): Promise<void> {
+    const request = await RequestPool.acquire();
+    if (this.delivered) {
+      RequestPool.release(request);
+      return;
     }
+    this.requests.add(request);
+    const temp = this.partPath + '.full';
+    this.fd = fileIo.openSync(temp, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC).fd;
+    this.offset = 0;
+    this.sampleBytes = 0;
+    let headers: Object | undefined = undefined;
+    let lastReport = Date.now();
+    request.on('headersReceive', (header: Object) => { headers = header; });
+    request.on('dataReceive', (data: ArrayBuffer) => {
+      if (this.delivered) return;
+      try {
+        writeAll(this.fd, data);
+        this.offset += data.byteLength;
+        if (Date.now() - lastReport >= 400) {
+          lastReport = Date.now();
+          const speed = this.offset * 1000 / Math.max(1, Date.now() - this.sampleStart);
+          this.onProgress({ downloadedBytes: this.offset, totalBytes: Number(headerString(headers, 'content-length')),
+            speedBytesPerSec: speed });
+        }
+      } catch (e) {
+        this.finish(WorkerOutcomeKind.TransientError, 0, '写入临时文件失败');
+      }
+    });
+    const status = await request.requestInStream(this.currentUrl, {
+      method: http.RequestMethod.GET, header: { 'User-Agent': AppConstants.userAgent, 'Accept-Encoding': 'identity' },
+      usingCache: false, connectTimeout: 12000, readTimeout: 30000
+    });
+    if (this.delivered) return;
+    this.closeFile();
+    if (status !== 200) {
+      this.httpFailure(status);
+      return;
+    }
+    const size = Number(headerString(headers, 'content-length'));
+    if (this.offset <= 0 || (size > 0 && size !== this.offset) || headerString(headers, 'content-type').includes('text/html')) {
+      this.finish(WorkerOutcomeKind.TransientError, status, '完整下载长度不匹配');
+      return;
+    }
+    fileIo.renameSync(temp, this.partPath);
+    this.total = this.offset;
+    this.finish(WorkerOutcomeKind.Finished, status, '');
   }
 }
