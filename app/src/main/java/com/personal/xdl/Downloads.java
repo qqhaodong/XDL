@@ -31,7 +31,12 @@ final class Downloads {
     private final ConnectivityManager network;
     private final LinkedList<Job> jobs = new LinkedList<>();
     private final Set<Job> workers = new HashSet<>();
-    private final ExecutorService pool = Executors.newFixedThreadPool(4);
+    private final ExecutorService pool = Executors.newFixedThreadPool(RangeTransfer.MAX_TASKS);
+    // Every media request, including probes and full-body fallbacks, shares this FIFO pool.
+    private final ExecutorService requests = Executors.newFixedThreadPool(RangeTransfer.MAX_REQUESTS);
+    private final Map<Job, RangeTransfer> transfers = new ConcurrentHashMap<>();
+    private final Set<Job> probed = new HashSet<>();
+    private int probing;
     private final SharedPreferences history;
     private boolean foreground;
     private final Set<Runnable> listeners = new LinkedHashSet<>();
@@ -148,7 +153,9 @@ final class Downloads {
                 }
             }
             j.state = PAUSED;
+            stopTransfer(j);
             jobs.remove(j);
+            probed.remove(j);
             history.edit().remove(j.id).apply();
             if (!workers.contains(j)) part(j).delete();
         }
@@ -163,9 +170,17 @@ final class Downloads {
         }
     }
 
+    private void stopTransfer(Job job) {
+        RangeTransfer transfer = transfers.get(job);
+        if (transfer != null) transfer.requestCancel();
+    }
+
     private void update(Job j, Job.State state) {
         j.state = state;
-        if (state != RUNNING) j.speed = 0;
+        if (state != RUNNING) {
+            stopTransfer(j);
+            j.speed = 0;
+        }
         save(j);
     }
 
@@ -189,9 +204,41 @@ final class Downloads {
         return new File(app.getFilesDir(), j.id + ".part");
     }
 
+    private boolean needsSize(Job job) {
+        return (job.state == PAUSED || job.state == QUEUED) && job.done == 0 && job.total <= 0;
+    }
+
+    private void probeSizes() {
+        if (probing >= 2 || needsWifi() || network.getActiveNetwork() == null) return;
+        for (Job j : jobs) {
+            if (probing >= 2) break;
+            if (!needsSize(j) || !probed.add(j)) continue;
+            probing++;
+            MediaItem item = j.item;
+            requests.execute(() -> {
+                long size = 0;
+                if (needsSize(j) && !needsWifi()) {
+                    try {
+                        size = RangeTransfer.probeSize(new URL(item.url));
+                    } catch (MalformedURLException ignored) {}
+                }
+                long total = size;
+                main.post(() -> {
+                    probing--;
+                    if (total > 0 && jobs.contains(j) && j.item == item && needsSize(j)) {
+                        j.total = total;
+                        save(j);
+                        changed();
+                    }
+                    probeSizes();
+                });
+            });
+        }
+    }
+
     private void schedule() {
         boolean restrict = needsWifi();
-        int max = settings.getInt("concurrency", 2);
+        int max = Math.max(1, Math.min(RangeTransfer.MAX_TASKS, settings.getInt("concurrency", 2)));
         Iterator<Job> it = jobs.descendingIterator();
         while (it.hasNext() && workers.size() < max) {
             Job j = it.next();
@@ -204,6 +251,7 @@ final class Downloads {
             update(j, RUNNING);
             startWorker(j, false);
         }
+        probeSizes();
         if (foreground != !workers.isEmpty()) {
             Intent service = new Intent(app, TransferService.class);
             try {
@@ -230,7 +278,7 @@ final class Downloads {
                         try {
                             if (attempt > 0) Thread.sleep(attempt == 1 ? 2000 : 5000);
                             if (job.state != RUNNING) break;
-                            if (!transfer(job)) continue;
+                            transfer(job);
                             main.post(
                                     () -> {
                                         if (job.state != RUNNING) {
@@ -270,70 +318,42 @@ final class Downloads {
         schedule();
     }
 
-    private boolean transfer(Job j) throws IOException {
+    private void transfer(Job j) throws IOException, InterruptedException {
         File file = part(j);
-        long offset = file.length();
-        HttpURLConnection c = (HttpURLConnection) new URL(j.item.url).openConnection();
-        c.setInstanceFollowRedirects(false);
-        c.setRequestProperty("Accept-Encoding", "identity");
-        if (offset > 0) c.setRequestProperty("Range", "bytes=" + offset + "-");
-        c.setConnectTimeout(12000);
-        c.setReadTimeout(30000);
+        RangeTransfer transfer =
+                new RangeTransfer(
+                        requests, new URL(j.item.url), file, settings.getInt("downloadThreads", 0),
+                        () -> j.state == RUNNING,
+                        new RangeTransfer.Progress() {
+                            long last = SystemClock.elapsedRealtime(), previous = file.length();
+
+                            @Override
+                            public void update(long done, long total) {
+                                j.done = done;
+                                j.total = total;
+                                long now = SystemClock.elapsedRealtime();
+                                if (done < previous) previous = 0;
+                                if (now - last >= 800 && j.state == RUNNING) {
+                                    j.speed = (done - previous) * 1000 / (now - last);
+                                    previous = done;
+                                    last = now;
+                                }
+                            }
+                        });
+        transfers.put(j, transfer);
         try {
-            int code = c.getResponseCode();
-            if (code == 403 && j.item.video) {
-                MediaItem m = j.item;
-                List<List<MediaItem>> videos = resolver.videos(m.post, m.quoted, true);
-                if (videos.size() >= m.index) {
-                    MediaItem refreshed = Resolver.choose(videos.get(m.index - 1), m.quality);
-                    if (m.key().equals(refreshed.key())) j.item = refreshed;
-                }
-                throw new IOException("视频地址已过期");
+            transfer.run();
+        } catch (RangeTransfer.HttpError e) {
+            if (e.status != 403 || !j.item.video || j.state != RUNNING) throw e;
+            MediaItem m = j.item;
+            List<List<MediaItem>> videos = resolver.videos(m.post, m.quoted, true);
+            if (videos.size() >= m.index) {
+                MediaItem refreshed = Resolver.choose(videos.get(m.index - 1), m.quality);
+                if (m.key().equals(refreshed.key())) j.item = refreshed;
             }
-            if (code == 416
-                    || code == 206
-                            && !String.valueOf(c.getHeaderField("Content-Range"))
-                                    .startsWith("bytes " + offset + "-")) {
-                if (code == 416
-                        && offset > 0
-                        && ("bytes */" + offset).equals(c.getHeaderField("Content-Range")))
-                    return true;
-                file.delete();
-                j.done = 0;
-                return false;
-            }
-            if (code != 200 && code != 206) throw new IOException("请求失败 HTTP " + code);
-            if (code == 200) offset = 0;
-            long length = c.getContentLengthLong();
-            j.total = length < 0 ? 0 : offset + length;
-            String range = c.getHeaderField("Content-Range");
-            if (code == 206 && range != null && range.matches(".*/[0-9]+"))
-                j.total = Long.parseLong(range.substring(range.indexOf('/') + 1));
-            if (c.getContentType() != null && c.getContentType().contains("text/html"))
-                throw new IOException("未返回媒体文件");
-            long last = SystemClock.elapsedRealtime(), previous = offset;
-            j.done = offset;
-            try (InputStream in = c.getInputStream();
-                    OutputStream out = new FileOutputStream(file, offset > 0)) {
-                byte[] buffer = new byte[131072];
-                int count;
-                while ((count = in.read(buffer)) != -1) {
-                    if (j.state != RUNNING) return false;
-                    out.write(buffer, 0, count);
-                    j.done += count;
-                    long now = SystemClock.elapsedRealtime();
-                    if (now - last >= 800) {
-                        j.speed = (j.done - previous) * 1000 / (now - last);
-                        previous = j.done;
-                        last = now;
-                    }
-                }
-            }
-            if (j.done == 0 || (j.total > 0 && j.total != j.done))
-                throw new IOException("文件不完整，请重试");
-            return true;
+            throw new IOException("视频地址已过期");
         } finally {
-            c.disconnect();
+            transfers.remove(j);
         }
     }
 

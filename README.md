@@ -1,8 +1,12 @@
 # XDL 安卓客户端
 
-当前版本为 **1.0.0（202612282056）**。请在 Android 10 及以上的 ARM64 设备上安装 [已签名的兼容测试版 APK](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XDL-1.0.0-arm64-compat.apk)。x86_64 设备可从源码构建 Preview 版。工程使用 Java、Android Views、AndroidX WebKit 和 LibVLC。
+当前版本为 **1.1.2（202612300948）**。请在 Android 10 及以上的 ARM64 设备上安装 [已签名的兼容测试版 APK](https://github.com/qqhaodong/XDL/releases/download/v1.1.2/XDL-1.1.2-arm64-compat.apk)。x86_64 设备可从源码构建 Preview 版。工程使用 Java、Android Views、AndroidX WebKit 和 LibVLC。
 
 ## 浏览和下载
+
+- 媒体加入队列后会查询总大小，暂停任务保持暂停。查询遵守「仅 Wi-Fi 下载」，服务器未提供可靠长度时显示「未知」。
+- 「同时下载任务数」可选 1～5，默认 2。新增「单任务下载线程数」，默认「智能分配」，可手动选择 1、2、4 或 8 线程。
+- 智能模式按文件大小分配并发请求。小于 2 MiB 用 1 路，2 至不足 10 MiB 用 2 路，10 至不足 50 MiB 用 4 路，50 MiB 起用 8 路。所有任务合计最多 32 路，不支持分片时回退到单路下载。
 
 - 底部四个页签依次为「推文」「搜索」「下载」「设置」。推文和搜索各自保留网页状态。通知入口在「设置」的「消息与账号」中。
 - 搜索页右上角的「重置」会直接打开 [X 探索页](https://x.com/explore)，退出当前快照回放。推文首页保留普通刷新。
@@ -32,7 +36,7 @@
 
 ### 出现「安装包解析异常」时
 
-下载后先核对文件大小和[发布页](https://github.com/qqhaodong/XDL/releases/tag/v1.1.1)的 SHA-256。兼容包仅包含 ARM64 库，并提供传统 JAR 签名信息。已在 Android 15 ARM64 模拟器验证全新安装和从原测试版覆盖安装。鸿蒙上的卓易通仍需真机验证。
+下载后先核对文件大小和[发布页](https://github.com/qqhaodong/XDL/releases/tag/v1.1.2)的 SHA-256。兼容包仅包含 ARM64 库，并提供传统 JAR 签名信息。该 APK 和上版 ARM64 测试包使用同一张签名证书。新版尚未做真机安装验证。
 
 使用 Android SDK Build Tools 验证兼容包时，可执行以下命令。参数 `23` 用来额外检查 v1 签名，不改变应用的最低系统版本。输出中 v1、v2、v3 都应为 `true`，`native-code` 应仅列出 `arm64-v8a`。
 

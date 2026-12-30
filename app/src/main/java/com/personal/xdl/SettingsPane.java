@@ -55,7 +55,11 @@ final class SettingsPane {
                 new String[] {"最佳", "1080p", "720p", "480p"},
                 new String[] {"best", "1080p", "720p", "480p"},
                 0);
-        choice("同时下载任务数", "concurrency", new String[] {"1", "2", "3", "4"}, null, 1);
+        choice("同时下载任务数", "concurrency", new String[] {"1", "2", "3", "4", "5"}, null, 1);
+        choice("单任务下载线程数", "downloadThreads", new String[] {"0", "1", "2", "4", "8"}, null, 0);
+        TextView hint = text(a, "智能分配会按文件大小选择 1～8 线程。所有任务合计最多 32 线程，不支持分片时使用单线程。", 12, DIM, false);
+        pad(hint, 14, 6);
+        group.addView(hint, MATCH, WRAP);
         toggle("仅 Wi-Fi 下载", "wifi");
         entry(
                 "保存位置",
@@ -205,6 +209,10 @@ final class SettingsPane {
         boolean size = key.equals("snapshotMB");
         String[] labels = options.clone();
         if (size) for (int i = 0; i < labels.length; i++) labels[i] += " MB";
+        if (key.equals("downloadThreads")) {
+            labels[0] = "智能分配";
+            for (int i = 1; i < labels.length; i++) labels[i] += " 线程";
+        }
         String[] stored = values != null ? values : options;
         int current =
                 Arrays.asList(stored)

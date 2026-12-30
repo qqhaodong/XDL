@@ -9,9 +9,9 @@ android {
         applicationId 'com.personal.xdlbrowser'
         minSdk 29
         targetSdk 35
-        versionCode 1000000
-        versionName '1.0.0'
-        buildConfigField 'String', 'BUILD_NUMBER', '"202612282056"'
+        versionCode 1001003
+        versionName '1.1.2'
+        buildConfigField 'String', 'BUILD_NUMBER', '"202612300948"'
     }
     buildFeatures { buildConfig true }
     compileOptions {

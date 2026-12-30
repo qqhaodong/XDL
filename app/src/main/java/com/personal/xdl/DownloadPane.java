@@ -416,7 +416,7 @@ final class DownloadPane {
                             : a.getString(
                                     R.string.download_size,
                                     done,
-                                    j.total <= 0 ? "--" : Job.bytes(j.total)));
+                                    j.total <= 0 ? "未知" : Job.bytes(j.total)));
             if (state == RUNNING)
                 speed.setText(a.getString(R.string.download_speed, Job.bytes(j.speed)));
             percent.setText(a.getString(R.string.download_progress, j.percent()));
