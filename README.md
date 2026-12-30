@@ -10,26 +10,30 @@
 ![Architecture](https://img.shields.io/badge/解析引擎-内置%20App%20进程内-brightgreen)
 ![Backend](https://img.shields.io/badge/自建后台-无%20%7C%20无%20API%20Key-lightgrey)
 
-XDL 支持在 iOS、HarmonyOS 和 Android 上浏览 X（原 Twitter）、播放视频和下载媒体。可在 [v1.1.1 发布页](https://github.com/qqhaodong/XDL/releases/tag/v1.1.1) 获取 iOS 与鸿蒙 1.1.1，以及 Android 1.0.0 的 ARM64 兼容测试版。
+XDL 支持在 iOS、HarmonyOS 和 Android 上浏览 X（原 Twitter）、播放视频和下载媒体。[v1.1.2 发布页](https://github.com/qqhaodong/XDL/releases/tag/v1.1.2) 提供三端安装包和校验清单。
 
 X 官方网页负责内容和登录，原生组件负责播放、下载、导出和快照。无需部署服务或填写 API Key。解析视频时，应用会向 twittervideodownloader.com 发送公开推文链接，X 登录 Cookie 不参与解析。
 
 ## 当前版本与研发资料
 
-| 平台 | 版本与构建 | 源码 | 主要变更 |
+| 平台 | 版本 | 源码 | 安装包 |
 | --- | --- | --- | --- |
-| iOS | 1.1.1（202612282054） | [2c3e2a2](https://github.com/qqhaodong/XDL/tree/2c3e2a22f2226679ef29e9422a31706d25728414) | 重复下载确认、连击唤起控件、速度采样优化 |
-| HarmonyOS | 1.1.1（202612282054） | [4836243](https://github.com/qqhaodong/XDL/tree/48362435a220946bc0f26e1c9095588d5e336335) | 修复冷启动进通知，官方登录和业务网页分开加载 |
-| Android | 1.0.0（202612282056） | [17a24ac](https://github.com/qqhaodong/XDL/tree/17a24acd7e812068ef5546962a4670827783ddbb) | ARM64 兼容测试包，支持 v1、v2、v3 签名 |
+| iOS 16+ | 1.1.2（202612300948） | [a5c3ccc](https://github.com/qqhaodong/XDL/tree/a5c3ccc25fd950bc503f88c38c5cc9593401976e) | [未签名 IPA](https://github.com/qqhaodong/XDL/releases/download/v1.1.2/XMediaDownloader-iOS16-unsigned-latest.ipa) |
+| HarmonyOS NEXT API 12+ | 1.1.2（202612300948） | [89fa0a3](https://github.com/qqhaodong/XDL/tree/89fa0a3c23e4a131954de2bf503ebf684e46feb6) | [未签名 HAP](https://github.com/qqhaodong/XDL/releases/download/v1.1.2/XMediaDownloader-HarmonyOS-unsigned-latest.hap) |
+| Android 10+ · ARM64 | 1.1.2（202612300948） | [6ee8103](https://github.com/qqhaodong/XDL/tree/6ee81039a177751b2936cb7c453727eef5f1f6a6) | [已签名兼容测试版 APK](https://github.com/qqhaodong/XDL/releases/download/v1.1.2/XDL-1.1.2-arm64-compat.apk) |
 
-三端搜索页均可用「重置」返回探索页。下载页提供「开始下载」和「全部暂停」，速度跟在总大小后面，百分比固定在进度条右侧。
+- 媒体加入队列后会查询总大小，暂停任务保持暂停。查询遵守「仅 Wi-Fi 下载」，服务器未提供可靠长度时显示「未知」。
+- 「同时下载任务数」可选 1～5，默认 2。新增「单任务下载线程数」，默认「智能分配」，可手动选择 1、2、4 或 8 线程。
+- 智能模式按文件大小分配并发请求。小于 2 MiB 用 1 路，2 至不足 10 MiB 用 2 路，10 至不足 50 MiB 用 4 路，50 MiB 起用 8 路。所有任务合计最多 32 路，不支持分片时回退到单路下载。
+
+[本版更新与校验值](https://github.com/qqhaodong/XDL/releases/tag/v1.1.2) · [安装说明](05-安装包与发布产物/README.md)
 
 - **解决方案**　[在线阅读全文](02-技术方案与研发文档/方案过程稿与配图/organized_draft.md) · [Word 版](02-技术方案与研发文档/X媒体浏览器与下载器-软件工程解决方案.docx) · [单文件 HTML 版](02-技术方案与研发文档/formatted-X媒体浏览器与下载器-软件工程解决方案.html)
-- **需求和原型**　[需求及验收步骤](01-需求与原型/PRD-X媒体浏览器与下载器-v1.1.1.md) · [三端交互原型](01-需求与原型/X媒体下载浏览器_交互原型_v1.1.1.html)。下载 HTML 后用浏览器打开，可切换客户端，离线体验 10 个场景。
-- **开发与交付**　[研发技术文档及迭代记录](02-技术方案与研发文档/研发技术文档-X媒体浏览器与下载器-v1.1.1.md) · [安装指南和 SHA-256](05-安装包与发布产物/README.md)
+- **1.1.1 需求和原型**　[需求及验收步骤](01-需求与原型/PRD-X媒体浏览器与下载器-v1.1.1.md) · [三端交互原型](01-需求与原型/X媒体下载浏览器_交互原型_v1.1.1.html)。下载 HTML 后用浏览器打开，可切换客户端，离线体验 10 个场景。
+- **1.1.1 研发资料与当前交付**　[研发技术文档及迭代记录](02-技术方案与研发文档/研发技术文档-X媒体浏览器与下载器-v1.1.1.md) · [安装指南和 SHA-256](05-安装包与发布产物/README.md)
 - **旧版资料**　[双端方案](02-技术方案与研发文档/方案过程稿与配图/organized_draft.v1.0.md) · [原有 70 个原型节点](01-需求与原型/X媒体下载浏览器_交互原型_v1.0.html)。旧版和下方历史演示仅供追溯。
 
-> **验证范围**　鸿蒙邮箱登录曾停在「确认你的帐户」，「使用密码」仍可能无法切换。若 X 临时限制登录，请停止重试并等待解除。Android 已做 ARM64 模拟器验证，真机、真实账号和 x86_64 运行仍待验证。
+> **验证范围**　iOS 模拟器通过 31 项测试，Android 通过 11 项单元测试。鸿蒙发布包和测试包均编译成功，下载逻辑通过模拟系统接口的本地测试。本版尚未在三端真机上验证。 鸿蒙邮箱登录可能停在「确认你的帐户」，出现限制时请等待解除。
 
 ---
 
@@ -79,13 +83,13 @@ X 官方网页负责内容和登录，原生组件负责播放、下载、导出
 
 ## 📦 安装包直接下载（GitHub Releases）
 
-| 平台 | 版本 | 下载 | 安装说明 |
-| --- | --- | --- | --- |
-| iOS 16+ | 1.1.1（202612282054） | [未签名 IPA](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XMediaDownloader-iOS16-unsigned-latest.ipa) | 使用自己的证书签名后安装。 |
-| HarmonyOS NEXT API 12+ | 1.1.1（202612282054） | [未签名 HAP](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XMediaDownloader-HarmonyOS-unsigned-latest.hap) | 在 DevEco Studio 中配置自己的签名后安装。 |
-| Android 10+ · ARM64 | 1.0.0（202612282056） | [已签名兼容测试版 APK](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XDL-1.0.0-arm64-compat.apk) | 使用调试签名，支持 arm64-v8a。 |
+| 平台 | 下载 | 安装说明 |
+| --- | --- | --- |
+| iOS 16+ | [未签名 IPA](https://github.com/qqhaodong/XDL/releases/download/v1.1.2/XMediaDownloader-iOS16-unsigned-latest.ipa) | 使用自己的 Apple 开发者证书签名后安装。 |
+| HarmonyOS NEXT API 12+ | [未签名 HAP](https://github.com/qqhaodong/XDL/releases/download/v1.1.2/XMediaDownloader-HarmonyOS-unsigned-latest.hap) | 在 DevEco Studio 中用自己的证书及设备描述文件签名后安装。 |
+| Android 10+ · ARM64 | [已签名兼容测试版 APK](https://github.com/qqhaodong/XDL/releases/download/v1.1.2/XDL-1.1.2-arm64-compat.apk) | 仅含 arm64-v8a，沿用上一版调试证书，包含 v1、v2、v3 签名。 |
 
-[安装指南](05-安装包与发布产物/README.md) · [更新记录及 SHA-256 校验值](https://github.com/qqhaodong/XDL/releases/tag/v1.1.1)
+[安装指南](05-安装包与发布产物/README.md) · [更新记录及 SHA-256 校验值](https://github.com/qqhaodong/XDL/releases/tag/v1.1.2)
 
 ---
 
@@ -244,7 +248,7 @@ XDL/（main 主分支根目录）
 
 ### Android（Android 10 及以上，64 位）
 
-ARM64 设备可安装 [Android 兼容测试版 APK](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XDL-1.0.0-arm64-compat.apk)。x86_64 设备请使用源码构建 Preview 版。自行构建需要 JDK 17 和 Android SDK 35。
+ARM64 设备可安装 [Android 兼容测试版 APK](https://github.com/qqhaodong/XDL/releases/download/v1.1.2/XDL-1.1.2-arm64-compat.apk)。x86_64 设备请使用源码构建 Preview 版。自行构建需要 JDK 17 和 Android SDK 35。
 
 ```sh
 git clone -b android https://github.com/qqhaodong/XDL.git
