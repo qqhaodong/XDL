@@ -446,7 +446,7 @@ private struct DownloadTaskCardView: View {
                             .foregroundColor(.secondary)
                     } else {
                         HStack(spacing: 4) {
-                            Text("已下载 \(DownloadTask.byteString(task.downloadedBytes)) / 总大小 \(task.totalBytes > 0 ? DownloadTask.byteString(task.totalBytes) : "--")")
+                            Text("已下载 \(DownloadTask.byteString(task.downloadedBytes)) / 总大小 \(task.totalBytes > 0 ? DownloadTask.byteString(task.totalBytes) : "未知")")
                                 .monospacedDigit().foregroundColor(.secondary)
                             if task.status == .downloading {
                                 Text(DownloadTask.speedText(speed))
@@ -463,7 +463,7 @@ private struct DownloadTaskCardView: View {
 
             if !isCompleted {
                 HStack(spacing: 8) {
-                    if task.totalBytes > 0 {
+                    if task.totalBytes > 0 || task.status != .downloading {
                         ProgressView(value: task.progressFraction)
                             .progressViewStyle(LinearProgressViewStyle(tint: .blue))
                         Text(task.progressPercentText)
@@ -471,7 +471,7 @@ private struct DownloadTaskCardView: View {
                     } else {
                         ProgressView()
                             .scaleEffect(0.65)
-                        Text(task.status == .downloading ? "获取大小…" : "0%")
+                        Text("获取大小…")
                             .font(.system(size: 11)).foregroundColor(.secondary)
                     }
                 }

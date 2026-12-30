@@ -35,7 +35,9 @@ public enum AppConstants {
     public static let defaultQualityDefault: String = "best"
     public static let defaultQualityOptions: [String] = ["best", "1080p", "720p", "480p"]
     public static let maxConcurrentDownloadsDefault: Int = 2
-    public static let maxConcurrentDownloadsOptions: [Int] = [1, 2, 3, 4]
+    public static let maxConcurrentDownloadsOptions: [Int] = [1, 2, 3, 4, 5]
+    public static let threadsPerDownloadOptions: [Int] = [0, 1, 2, 4, 8]
+    public static let maxDownloadRequests: Int = 32
     public static let wifiOnlyDefault: Bool = false
     public static let progressUiThrottleMs: Int = 500
     public static let progressDbFlushMs: Int = 1000

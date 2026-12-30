@@ -132,6 +132,42 @@ final class XMediaDownloaderTests: XCTestCase {
 
     // MARK: - Range Support (AC-22 red line)
 
+    func testParallelDownloadsAndLegacySettings() throws {
+        let mib: Int64 = 1024 * 1024
+        XCTAssertEqual(AppConstants.maxConcurrentDownloadsOptions, [1, 2, 3, 4, 5])
+        XCTAssertEqual(AppConstants.maxDownloadRequests, 32)
+        XCTAssertEqual(RangeSupport.width(8, total: -1), 1)
+        XCTAssertEqual(RangeSupport.width(0, total: 2 * mib - 1), 1)
+        XCTAssertEqual(RangeSupport.width(0, total: 2 * mib), 2)
+        XCTAssertEqual(RangeSupport.width(0, total: 10 * mib), 4)
+        XCTAssertEqual(RangeSupport.width(0, total: 50 * mib), 8)
+        XCTAssertEqual(RangeSupport.width(1, total: 60 * mib), 1)
+        var old = AppSettings()
+        old.maxConcurrentDownloads = 4
+        old.wifiOnly = true
+        let data = try JSONEncoder().encode(old)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("downloadThreads"))
+        var restored = try JSONDecoder().decode(AppSettings.self, from: data)
+        XCTAssertEqual(restored.threadsPerDownload, 0)
+        XCTAssertEqual(restored.maxConcurrentDownloads, 4)
+        XCTAssertTrue(restored.wifiOnly)
+        restored.threadsPerDownload = 8
+        let saved = try JSONEncoder().encode(restored)
+        XCTAssertEqual(try JSONDecoder().decode(AppSettings.self, from: saved).threadsPerDownload, 8)
+    }
+
+    func testMetadataUsesTotalInsteadOfProbeLength() throws {
+        let url = URL(string: "https://example.com/movie.mp4")!
+        func size(_ status: Int, _ headers: [String: String]) -> Int64? {
+            SizeProbe.length(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!)
+        }
+        XCTAssertEqual(size(200, ["Content-Length": "8765432"]), 8765432)
+        XCTAssertEqual(size(206, ["Content-Length": "1", "Content-Range": "bytes 0-0/9876543"]), 9876543)
+        XCTAssertNil(size(206, ["Content-Length": "1", "Content-Range": "bytes 0-0/*"]))
+        XCTAssertNil(size(200, ["Content-Type": "text/html", "Content-Length": "111"]))
+        XCTAssertNil(size(403, ["Content-Length": "88"]))
+    }
+
     func testRangeSupportPlans() throws {
         // 206 denominator is total, NOT Content-Length chunk size
         let plan206 = try RangeSupport.makePlan(statusCode: 206, localBytes: 500, contentLength: "500", contentRange: "bytes 500-999/1000")

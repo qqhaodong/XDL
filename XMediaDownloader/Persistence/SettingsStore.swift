@@ -19,7 +19,9 @@ public final class SettingsStore: ObservableObject {
     private init() {
         if let data = defaults.data(forKey: key),
            let decoded = try? JSONDecoder().decode(AppSettings.self, from: data) {
-            self.settings = decoded
+            var restored = decoded
+            restored.maxConcurrentDownloads = max(1, min(5, decoded.maxConcurrentDownloads))
+            self.settings = restored
         } else {
             self.settings = AppSettings()
         }
@@ -50,8 +52,13 @@ public final class SettingsStore: ObservableObject {
 
     public func setMaxConcurrent(_ n: Int) {
         var copy = settings
-        copy.maxConcurrentDownloads = max(1, min(4, n))
+        copy.maxConcurrentDownloads = max(1, min(5, n))
         settings = copy
+    }
+
+    public func setThreadsPerDownload(_ n: Int) {
+        guard AppConstants.threadsPerDownloadOptions.contains(n) else { return }
+        settings.threadsPerDownload = n
     }
 
     public func setWifiOnly(_ on: Bool) {

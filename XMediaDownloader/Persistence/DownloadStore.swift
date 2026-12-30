@@ -291,7 +291,7 @@ public final class DownloadDB {
             if bytes != t.downloadedBytes {
                 try? db.run("UPDATE download_tasks SET downloaded_bytes=? WHERE id=?", bindings: [bytes, t.id])
             }
-            let totalDone = (t.totalBytes > 0 && bytes >= t.totalBytes) || t.pendingSave
+            let totalDone = (t.totalBytes > 0 && bytes == t.totalBytes) || t.pendingSave
             if totalDone {
                 updateStatus(id: t.id, status: .pendingAuth, pauseReason: nil, pendingSave: true)
                 continue

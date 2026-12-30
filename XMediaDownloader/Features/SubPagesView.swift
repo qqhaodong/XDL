@@ -491,6 +491,7 @@ struct SettingsSubPageView: View {
         switch subKey {
         case "quality": return "默认下载清晰度"
         case "concurrency": return "同时下载任务数"
+        case "threads": return "单任务下载线程数"
         case "licenses": return "开源许可证"
         case "legal": return "使用与版权说明"
         case "renew": return "侧载覆盖续签说明"
@@ -538,6 +539,26 @@ struct SettingsSubPageView: View {
                             }
                         }
                     }
+                }
+            }
+        } else if subKey == "threads" {
+            List {
+                Section {
+                    ForEach(AppConstants.threadsPerDownloadOptions, id: \.self) { n in
+                        Button {
+                            settingsStore.setThreadsPerDownload(n)
+                        } label: {
+                            HStack {
+                                Text(n == 0 ? "智能分配" : "\(n) 线程").foregroundColor(.primary)
+                                Spacer()
+                                if settingsStore.settings.threadsPerDownload == n {
+                                    Image(systemName: "checkmark").foregroundColor(.blue)
+                                }
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("智能分配会按文件大小选择 1～8 线程。所有任务合计最多 32 线程，不支持分片时使用单线程。")
                 }
             }
         } else if subKey == "licenses" {

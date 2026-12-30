@@ -109,7 +109,7 @@ struct SettingsView: View {
                         }
                     }
 
-                    // Group 2: 下载设置 (items 4..8)
+                    // Group 2: 下载设置
                     settingsGroup(title: "下载设置") {
                         VStack(alignment: .leading, spacing: 6) {
                             Toggle(isOn: Binding(
@@ -133,6 +133,11 @@ struct SettingsView: View {
 
                         rowButton(action: { router.pushSettingsSub("concurrency") }) {
                             chevronRow(icon: "square.stack.3d.up", title: "同时下载任务数", value: "\(settingsStore.settings.maxConcurrentDownloads)")
+                        }
+                        rowDivider
+
+                        rowButton(action: { router.pushSettingsSub("threads") }) {
+                            chevronRow(icon: "arrow.down.to.line", title: "单任务下载线程数", value: settingsStore.settings.threadLabel)
                         }
                         rowDivider
 

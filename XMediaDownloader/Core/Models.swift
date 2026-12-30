@@ -440,6 +440,13 @@ public struct AppSettings: Codable, Equatable {
     public var autoDownload: Bool = AppConstants.autoDownloadDefault
     public var defaultQuality: String = AppConstants.defaultQualityDefault
     public var maxConcurrentDownloads: Int = AppConstants.maxConcurrentDownloadsDefault
+    // Optional backing value keeps existing Codable settings readable after upgrade.
+    private var downloadThreads: Int?
+    public var threadsPerDownload: Int {
+        get { AppConstants.threadsPerDownloadOptions.contains(downloadThreads ?? 0) ? downloadThreads ?? 0 : 0 }
+        set { downloadThreads = newValue }
+    }
+    public var threadLabel: String { threadsPerDownload == 0 ? "智能分配" : "\(threadsPerDownload) 线程" }
     public var wifiOnly: Bool = AppConstants.wifiOnlyDefault
     public var downloadSeg: String = "active"
     public var theme: String = "system"

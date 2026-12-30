@@ -2,7 +2,7 @@
 
 ![iOS](https://img.shields.io/badge/iOS-16.0%2B-blue) ![Xcode](https://img.shields.io/badge/Xcode-Swift5%20%2B%20SwiftUI-orange) ![Player](https://img.shields.io/badge/播放器-MobileVLCKit-purple)
 
-本分支为 **iOS 端独立工程分支**，分支根目录就是完整的 Xcode 工程（`XMediaDownloader.xcodeproj`）。当前版本为 **1.1.1（202612282054）**，克隆并拉取 LFS 后可直接用 Xcode 打开构建。
+本分支为 **iOS 端独立工程分支**，分支根目录就是完整的 Xcode 工程（`XMediaDownloader.xcodeproj`）。当前版本为 **1.1.2（202612300948）**，克隆并拉取 LFS 后可直接用 Xcode 打开构建。
 
 ## 分支导航
 - 研发资料与各平台总览：[`main` 主分支](https://github.com/qqhaodong/XDL/tree/main)
@@ -30,6 +30,9 @@
   - 点击蓝色 **`↓ 下载`** 按钮可下载当前视频。首次下载或确认再次下载后，播放器会立即开始下载并显示提示，不打断播放。支持左边缘滑动返回。
 - **搜索** 右上角的「重置」会退出快照回放并回到 X 探索页顶部。左上角的返回仍按网页历史后退。
 - **下载与队列**
+  - 媒体加入队列后会查询总大小，暂停任务保持暂停。查询遵守「仅 Wi-Fi 下载」，服务器未提供可靠长度时显示「未知」。
+  - 「同时下载任务数」可选 1～5，默认 2。新增「单任务下载线程数」，默认「智能分配」，可手动选择 1、2、4 或 8 线程。
+  - 智能模式按文件大小分配并发请求。小于 2 MiB 用 1 路，2 至不足 10 MiB 用 2 路，10 至不足 50 MiB 用 4 路，50 MiB 起用 8 路。所有任务合计最多 32 路，不支持分片时回退到单路下载。
   - 在「正在下载」页点「开始下载」，一次恢复已暂停和下载失败的任务。点「全部暂停」可暂停下载中、准备中和排队中的任务并保留进度。速度显示在总大小后面。
   - 推文、播放器和图片查看器会在再次下载已完成的媒体前提示确认。不同清晰度分开判断。多选时统一提示已下载的数量，取消后保留勾选，确认后保留原文件并新增下载任务。
   - D6 默认 `autoDownload = false`（入队暂停），再点同一推文按钮立即恢复同推文暂停任务。
@@ -82,7 +85,7 @@ open XMediaDownloader.xcodeproj
 ### 3. 侧载安装到自己的 iPhone
 iOS 安装包需要自行签名。
 
-- 下载 [`XMediaDownloader-iOS16-unsigned-latest.ipa`](https://github.com/qqhaodong/XDL/releases/download/v1.1.1/XMediaDownloader-iOS16-unsigned-latest.ipa)（未签名 iOS 1.1.1 客户端，已彻底去除签名与描述文件），用你的签名工具（AltStore、Sideloadly、全能签、轻松签）配合你自己的 Apple 开发者证书签名安装。
+- 下载 [`XMediaDownloader-iOS16-unsigned-latest.ipa`](https://github.com/qqhaodong/XDL/releases/download/v1.1.2/XMediaDownloader-iOS16-unsigned-latest.ipa)（未签名 iOS 1.1.2 客户端，已彻底去除签名与描述文件），用你的签名工具（AltStore、Sideloadly、全能签、轻松签）配合你自己的 Apple 开发者证书签名安装。
 - 也可以在 Xcode 中打开本分支的工程，选择自己的开发团队并签名安装。
 
 ## 安全与第三方许可

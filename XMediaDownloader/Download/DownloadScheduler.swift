@@ -45,9 +45,40 @@ public final class DownloadScheduler: ObservableObject {
     public var onToast: ((String) -> Void)?
 
     private var activeLoops: Set<String> = []
+    private var probed = Set<String>()
+    private var probing = 0
+
+    private func probeSizes() {
+        guard isOnline, !SettingsStore.shared.settings.wifiOnly || (pathKnown && isOnWiFi) else { return }
+        for task in activeTasks {
+            if probing >= 2 { break }
+            guard task.status == .paused || task.status == .queued,
+                  task.downloadedBytes == 0, task.totalBytes <= 0, !task.pendingSave,
+                  !activeLoops.contains(task.id), !probed.contains(task.id) else { continue }
+            let url = task.kind == .image ? RangeSupport.imageFallbackLadder(from: task.remoteUrl).first : task.remoteUrl
+            guard let url, let remote = URL(string: url) else { continue }
+            probed.insert(task.id)
+            probing += 1
+            SizeProbe(url: remote) { [weak self] bytes in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.probing -= 1
+                    defer { self.probeSizes() }
+                    guard let bytes, bytes > 0, !self.activeLoops.contains(task.id),
+                          let current = DownloadDB.shared.fetch(id: task.id),
+                          current.status == .paused || current.status == .queued,
+                          current.remoteUrl == task.remoteUrl, current.downloadedBytes == 0,
+                          current.totalBytes <= 0, !current.pendingSave else { return }
+                    DownloadDB.shared.updateProgress(id: task.id, downloadedBytes: 0, totalBytes: bytes)
+                    self.refreshFromDB()
+                }
+            }.start()
+        }
+    }
     private var cancelTokens: [String: CancelToken] = [:]
     private var ignoreWifiOnceIds: Set<String> = []
     private var isOnWiFi: Bool = true
+    private var pathKnown = false
     private var isOnline: Bool = true
     private let pathMonitor = NWPathMonitor()
     private let monitorQueue = DispatchQueue(label: "xdl.net.monitor")
@@ -80,8 +111,10 @@ public final class DownloadScheduler: ObservableObject {
                 let prevOnline = self.isOnline
                 let prevWifi = self.isOnWiFi
                 self.isOnline = online
+                self.pathKnown = true
                 self.isOnWiFi = wifi
                 self.handleNetworkChange(prevOnline: prevOnline, prevWifi: prevWifi)
+                self.probeSizes()
             }
         }
         pathMonitor.start(queue: monitorQueue)
@@ -136,8 +169,8 @@ public final class DownloadScheduler: ObservableObject {
                 DownloadDB.shared.updateStatus(id: t.id, status: .queued, pauseReason: nil)
             }
         }
-        kick() // Filling additional slots when maxConcurrent increases; never interrupts running tasks when lowered.
         refreshFromDB()
+        kick() // Raising the limit never interrupts running tasks.
     }
 
     private func handleNetworkChange(prevOnline: Bool, prevWifi: Bool) {
@@ -154,8 +187,8 @@ public final class DownloadScheduler: ObservableObject {
             for t in activeTasks where (t.pauseReason == .network || t.pauseReason == .system) && t.status == .paused {
                 DownloadDB.shared.updateStatus(id: t.id, status: .queued, pauseReason: nil)
             }
-            kick()
             refreshFromDB()
+            kick()
         }
 
         if prevWifi && !isOnWiFi && SettingsStore.shared.settings.wifiOnly {
@@ -167,16 +200,15 @@ public final class DownloadScheduler: ObservableObject {
             for t in activeTasks where t.status == .waitingWifi || (t.pauseReason == .wifi && t.status == .paused) {
                 DownloadDB.shared.updateStatus(id: t.id, status: .queued, pauseReason: nil)
             }
-            kick()
             refreshFromDB()
+            kick()
         }
     }
 
     private func moveToWaitingWifi(_ id: String) {
         DownloadDB.shared.updateStatus(id: id, status: .waitingWifi, pauseReason: .wifi)
         cancelTokens[id]?.cancel()
-        cancelTokens.removeValue(forKey: id)
-        activeLoops.remove(id)
+        // The cancelled loop releases its slot after the file has closed.
     }
 
     // MARK: - Enqueue
@@ -195,9 +227,7 @@ public final class DownloadScheduler: ObservableObject {
             refreshFromDB()
             let tIds = Set(result.addedTasks.map { $0.tweetId })
             onTasksChanged?(Array(tIds))
-            if auto {
-                kick()
-            }
+            if auto { kick() } else { probeSizes() }
             if sourceToast && !result.addedTasks.isEmpty {
                 onToast?(auto ? "已开始下载（\(result.addedTasks.count) 项）" : "已加入队列（暂停中）")
             }
@@ -216,8 +246,7 @@ public final class DownloadScheduler: ObservableObject {
             guard let t = DownloadDB.shared.fetch(id: id), t.canPause else { continue }
             DownloadDB.shared.updateStatus(id: id, status: .paused, pauseReason: .user, errorMessage: nil)
             cancelTokens[id]?.cancel()
-            cancelTokens.removeValue(forKey: id)
-            activeLoops.remove(id)
+            // Keep the slot until all writes have stopped, even on immediate resume.
         }
         refreshFromDB()
         onTasksChanged?(changedTweetIds())
@@ -332,6 +361,7 @@ public final class DownloadScheduler: ObservableObject {
 
         for t in activeOnes {
             cancelTokens[t.id]?.cancel()
+            probed.remove(t.id)
             cancelTokens.removeValue(forKey: t.id)
             activeLoops.remove(t.id)
             DownloadDB.removePartialFile(taskId: t.id)
@@ -365,14 +395,16 @@ public final class DownloadScheduler: ObservableObject {
         let settings = SettingsStore.shared.settings
         guard isOnline else { return }
 
+        defer { probeSizes() }
         let runningCount = activeLoops.count
-        let maxConcurrent = settings.maxConcurrentDownloads
+        let maxConcurrent = min(5, settings.maxConcurrentDownloads)
         var slots = max(0, maxConcurrent - runningCount)
         if slots == 0 { return }
 
         let queued = activeTasks.filter { $0.status == .queued }.sorted { $0.createdAt < $1.createdAt } // FIFO
         for t in queued {
             if slots <= 0 { break }
+            if activeLoops.contains(t.id) { continue }
             if settings.wifiOnly && !isOnWiFi && !ignoreWifiOnceIds.contains(t.id) {
                 moveToWaitingWifi(t.id)
                 continue
@@ -425,7 +457,7 @@ public final class DownloadScheduler: ObservableObject {
 
             // Check if Stage A bytes are already 100% on disk (or pendingSave) -> go straight to export without network
             let partBytes = DownloadDB.shared.partialBytes(taskId: taskId)
-            let bytesComplete = task.totalBytes > 0 && partBytes >= task.totalBytes
+            let bytesComplete = task.totalBytes > 0 && partBytes == task.totalBytes
             if task.pendingSave || bytesComplete {
                 DownloadDB.shared.updateStatus(id: taskId, status: .saving, pauseReason: nil, pendingSave: true)
                 await MainActor.run { self.refreshFromDB() }
@@ -454,13 +486,13 @@ public final class DownloadScheduler: ObservableObject {
             DownloadDB.shared.updateStatus(id: taskId, status: .downloading, pauseReason: nil, errorMessage: nil, pendingSave: false)
             await MainActor.run { self.refreshFromDB() }
 
-            let currentLocal = DownloadDB.shared.partialBytes(taskId: taskId)
             let workerOutcome = await runSingleWorkerAttempt(
                 taskId: taskId,
                 urlString: requestURLString,
                 isImage: task.kind == .image,
                 imageTiers: task.kind == .image ? RangeSupport.imageFallbackLadder(from: task.remoteUrl) : [],
                 startTier: imageTier,
+                forceFull: rangeMismatchResets > 0,
                 token: token
             )
 
@@ -609,6 +641,7 @@ public final class DownloadScheduler: ObservableObject {
         isImage: Bool,
         imageTiers: [String],
         startTier: Int,
+        forceFull: Bool,
         token: CancelToken
     ) async -> TransferWorker.WorkerOutcome {
         await withCheckedContinuation { cont in
@@ -621,7 +654,8 @@ public final class DownloadScheduler: ObservableObject {
                 imageFallbackUrls: isImage ? imageTiers : [],
                 startTier: startTier,
                 initialLocalBytes: currentLocal,
-                resetOffsetOnce: false,
+                forceFull: forceFull,
+                threads: SettingsStore.shared.settings.threadsPerDownload,
                 onProgress: { [weak self] ev in
                     Task { @MainActor [weak self] in
                         guard let self else { return }
@@ -636,8 +670,8 @@ public final class DownloadScheduler: ObservableObject {
                     cont.resume(returning: outcome)
                 }
             )
-            token.onCancel {
-                worker.requestCancel()
+            token.onCancel { [weak worker] in
+                worker?.requestCancel()
             }
             if token.isCancelled {
                 worker.requestCancel()

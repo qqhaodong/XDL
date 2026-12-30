@@ -23,6 +23,15 @@ public enum RangePlanError: Error, Equatable {
 }
 
 public enum RangeSupport {
+    static func width(_ choice: Int, total: Int64) -> Int {
+        guard total > 0 else { return 1 }
+        if choice > 0, AppConstants.threadsPerDownloadOptions.contains(choice) { return choice }
+        let mib: Int64 = 1024 * 1024
+        if total < 2 * mib { return 1 }
+        if total < 10 * mib { return 2 }
+        return total < 50 * mib ? 4 : 8
+    }
+
     /// Parse `Content-Range: bytes start-end/total` (total may be `*` -> nil).
     public static func parseContentRange(_ header: String?) -> (start: Int64, end: Int64, total: Int64?)? {
         guard let h = header else { return nil }

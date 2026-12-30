@@ -1,15 +1,111 @@
 import Foundation
 
-/// Streaming Range resume downloader using URLSessionDataTask + offset FileHandle to sandbox `.part`.
-/// Never sends cross-site Referer and never attaches X cookies.
-final class TransferWorker: NSObject, URLSessionDataDelegate {
+/// All sessions use this serial delegate queue for bookkeeping and ordered file writes.
+/// Only requests with a slot are resumed. The FIFO is shared by downloads and size lookups.
+private enum MediaRequests {
+    static let queue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+        return queue
+    }()
+    private static var running = Set<URLSessionTask>()
+    private static var waiting = [URLSessionTask]()
+
+    static func enqueue(_ task: URLSessionTask) {
+        waiting.append(task)
+        pump()
+    }
+
+    static func complete(_ task: URLSessionTask) {
+        running.remove(task)
+        waiting.removeAll { $0 === task }
+        pump()
+    }
+
+    private static func pump() {
+        while running.count < AppConstants.maxDownloadRequests && !waiting.isEmpty {
+            let task = waiting.removeFirst()
+            guard task.state == .suspended else { continue }
+            running.insert(task)
+            task.resume()
+        }
+    }
+
+    static func session(_ delegate: URLSessionDataDelegate) -> URLSession {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.httpCookieStorage = nil
+        cfg.httpShouldSetCookies = false
+        cfg.httpCookieAcceptPolicy = .never
+        cfg.urlCache = nil
+        cfg.httpMaximumConnectionsPerHost = 8
+        return URLSession(configuration: cfg, delegate: delegate, delegateQueue: queue)
+    }
+
+    static func request(_ url: URL) -> URLRequest {
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        req.setValue(AppConstants.userAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue(AppConstants.acceptHeaderValue, forHTTPHeaderField: "Accept")
+        req.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        return req
+    }
+}
+
+/// Cancel at headers even when the server ignores Range. No .part or download progress is created.
+final class SizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let url: URL
+    private let finish: (Int64?) -> Void
+    private var head = true
+    private var size: Int64?
+
+    init(url: URL, finish: @escaping (Int64?) -> Void) {
+        self.url = url
+        self.finish = finish
+    }
+
+    func start() {
+        MediaRequests.queue.addOperation { self.send(MediaRequests.session(self)) }
+    }
+
+    private func send(_ session: URLSession) {
+        var req = MediaRequests.request(url)
+        req.timeoutInterval = 6
+        if head { req.httpMethod = "HEAD" }
+        else { req.setValue("bytes=0-0", forHTTPHeaderField: "Range") }
+        MediaRequests.enqueue(session.dataTask(with: req))
+    }
+
+    static func length(_ http: HTTPURLResponse) -> Int64? {
+        guard http.mimeType != "text/html" else { return nil }
+        if http.statusCode == 206,
+           let range = RangeSupport.parseContentRange(http.value(forHTTPHeaderField: "Content-Range")),
+           range.start == 0, let total = range.total, total > range.end { return total }
+        if http.statusCode == 200, let length = http.value(forHTTPHeaderField: "Content-Length").flatMap(Int64.init),
+           length > 0 { return length }
+        return nil
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        size = (response as? HTTPURLResponse).flatMap(Self.length)
+        completionHandler(.cancel)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        MediaRequests.complete(task)
+        if head && size == nil {
+            head = false
+            send(session)
+        } else {
+            session.finishTasksAndInvalidate()
+            finish(size)
+        }
+    }
+}
+
+final class TransferWorker: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     enum WorkerOutcome {
-        case finished
-        case cancelledByPause
+        case finished, cancelledByPause, needUrlRefresh, needImageFallback, rangeMismatch
         case httpError(status: Int)
-        case needUrlRefresh // 403 direct link expired
-        case needImageFallback // image 403/404 -> next tier
-        case rangeMismatch // 206 start mismatch -> reset once from 0
         case transientError(String)
     }
 
@@ -19,283 +115,250 @@ final class TransferWorker: NSObject, URLSessionDataDelegate {
         var speedBytesPerSec: Double
     }
 
-    let taskId: String
-    private var urlSession: URLSession?
-    private var dataTask: URLSessionDataTask?
-    private var fileHandle: FileHandle?
-    private let stateLock = NSLock()
-    private var cancelRequested = false
-    private var outcome: WorkerOutcome?
-    private var completedDelivered = false
+    private final class Part {
+        let start: Int64
+        let end: Int64?
+        var task: URLSessionDataTask
+        var retried = false
+        var expected: Int64 = 0
+        var data = Data()
+        var streaming = false
+        var complete = false
 
-    private var plan = TransferPlan(action: .overwriteTruncate, writeOffset: 0, totalBytes: -1)
-    private var writeOffset: Int64 = 0
-    private var lastProgressEmitTime: TimeInterval = 0
-    private var lastDbFlushTime: TimeInterval = 0
-    private var windowStartTime: TimeInterval = Date().timeIntervalSince1970
-    private var windowStartBytes: Int64 = 0
-    private var lastMeasuredSpeed: Double = 0
+        init(start: Int64, end: Int64?, task: URLSessionDataTask) {
+            self.start = start
+            self.end = end
+            self.task = task
+        }
+    }
 
+    private let taskId: String
     private let partURL: URL
-    private var remoteURL: URL
-    private let imageFallbackList: [String]
-    private var imageTierIndex: Int
-    private let initialResetOffsetOnce: Bool
+    private let remoteURL: URL
+    private let canFallback: Bool
+    private let threads: Int
+    private let forceFull: Bool
+    private let onProgress: (ProgressEvent) -> Void
+    private let onFinish: (WorkerOutcome) -> Void
 
-    private var onProgress: (ProgressEvent) -> Void
-    private var onFinish: (WorkerOutcome) -> Void
-    private var localBytesStart: Int64
+    // Confined to MediaRequests.queue, including explicit cancellation.
+    private var session: URLSession?
+    private var window = [Part]()
+    private var file: FileHandle?
+    private var finished = false
+    private var total: Int64 = -1
+    private var offset: Int64
+    private var next: Int64
+    private var validator: String?
+    private var lastEmit: TimeInterval = 0
+    private var lastFlush: TimeInterval = 0
+    private var sampleTime = Date().timeIntervalSince1970
+    private var sampleBytes: Int64
+    private var speed: Double = 0
 
-    init(
-        taskId: String,
-        remoteUrl: String,
-        imageFallbackUrls: [String],
-        startTier: Int,
-        initialLocalBytes: Int64,
-        resetOffsetOnce: Bool,
-        onProgress: @escaping (ProgressEvent) -> Void,
-        onFinish: @escaping (WorkerOutcome) -> Void
-    ) {
+    init(taskId: String, remoteUrl: String, imageFallbackUrls: [String], startTier: Int,
+         initialLocalBytes: Int64, forceFull: Bool, threads: Int,
+         onProgress: @escaping (ProgressEvent) -> Void, onFinish: @escaping (WorkerOutcome) -> Void) {
         self.taskId = taskId
-        self.partURL = DownloadDB.partialFileURL(taskId: taskId)
-        self.remoteURL = URL(string: remoteUrl) ?? URL(string: "https://video.twimg.com/invalid")!
-        self.imageFallbackList = imageFallbackUrls.isEmpty ? [remoteUrl] : imageFallbackUrls
-        self.imageTierIndex = max(0, min(startTier, imageFallbackUrls.isEmpty ? 0 : imageFallbackUrls.count - 1))
-        self.localBytesStart = initialLocalBytes
-        self.initialResetOffsetOnce = resetOffsetOnce
+        partURL = DownloadDB.partialFileURL(taskId: taskId)
+        remoteURL = URL(string: remoteUrl) ?? URL(string: "https://video.twimg.com/invalid")!
+        canFallback = startTier + 1 < imageFallbackUrls.count
+        self.threads = threads
+        self.forceFull = forceFull
+        offset = initialLocalBytes
+        next = initialLocalBytes
+        sampleBytes = initialLocalBytes
         self.onProgress = onProgress
         self.onFinish = onFinish
-        super.init()
     }
 
     func start() {
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.httpCookieStorage = nil
-        cfg.httpShouldSetCookies = false
-        cfg.httpCookieAcceptPolicy = .never
-        cfg.urlCache = nil
-        cfg.timeoutIntervalForRequest = 30
-        cfg.timeoutIntervalForResource = 0
-        let opQ = OperationQueue()
-        opQ.maxConcurrentOperationCount = 1
-        let s = URLSession(configuration: cfg, delegate: self, delegateQueue: opQ)
-        self.urlSession = s
-
-        buildAndStartRequest(fromOffset: localBytesStart)
-    }
-
-    private func buildAndStartRequest(fromOffset offset: Int64) {
-        var req = URLRequest(url: remoteURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
-        req.httpMethod = "GET"
-        req.setValue(AppConstants.userAgent, forHTTPHeaderField: "User-Agent")
-        req.setValue(AppConstants.acceptHeaderValue, forHTTPHeaderField: "Accept")
-        req.setValue(nil, forHTTPHeaderField: "Referer")
-        req.setValue(nil, forHTTPHeaderField: "Cookie")
-        if offset > 0 {
-            req.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range")
+        MediaRequests.queue.addOperation {
+            guard !self.finished else { return }
+            self.session = MediaRequests.session(self)
+            let full = self.forceFull || (self.threads == 1 && self.offset == 0)
+            self.issue(end: full ? nil : self.offset + Int64(AppConstants.downloadChunkSizeBytes) - 1)
         }
-        let dt = urlSession?.dataTask(with: req)
-        self.dataTask = dt
-        dt?.resume()
     }
 
     func requestCancel() {
-        stateLock.lock()
-        cancelRequested = true
-        let task = dataTask
-        stateLock.unlock()
-        task?.cancel()
+        MediaRequests.queue.addOperation { self.finish(.cancelledByPause) }
     }
 
-    private func isCancelled() -> Bool {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        return cancelRequested
-    }
-
-    private func deliverOnce(_ result: WorkerOutcome) {
-        stateLock.lock()
-        if completedDelivered {
-            stateLock.unlock()
-            return
+    private func issue(end: Int64?) {
+        guard let session else { return }
+        var request = MediaRequests.request(remoteURL)
+        if let end {
+            request.setValue("bytes=\(next)-\(end)", forHTTPHeaderField: "Range")
+            request.setValue(validator, forHTTPHeaderField: "If-Range")
         }
-        completedDelivered = true
-        stateLock.unlock()
-
-        try? fileHandle?.close()
-        fileHandle = nil
-        let s = urlSession
-        urlSession = nil
-        s?.finishTasksAndInvalidate()
-        onFinish(result)
+        let task = session.dataTask(with: request)
+        window.append(Part(start: next, end: end, task: task))
+        if let end { next = end + 1 }
+        MediaRequests.enqueue(task)
     }
 
-    // MARK: - URLSessionDataDelegate
+    private func finish(_ outcome: WorkerOutcome) {
+        guard !finished else { return }
+        finished = true
+        window.removeAll()
+        session?.invalidateAndCancel()
+        session = nil
+        try? file?.close()
+        file = nil
+        let actual = DownloadDB.shared.partialBytes(taskId: taskId)
+        if total > 0 || actual > 0 {
+            DownloadDB.shared.updateProgress(id: taskId, downloadedBytes: actual, totalBytes: total)
+        }
+        if case .finished = outcome, actual <= 0 || actual != total {
+            onFinish(.transientError("文件长度不匹配，请重试"))
+        } else {
+            onFinish(outcome)
+        }
+    }
 
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        if isCancelled() {
+    private func openFile(truncate: Bool) throws {
+        if file != nil { return }
+        if !FileManager.default.fileExists(atPath: partURL.path) {
+            FileManager.default.createFile(atPath: partURL.path, contents: nil)
+        }
+        let handle = try FileHandle(forWritingTo: partURL)
+        file = handle
+        if truncate {
+            try handle.truncate(atOffset: 0)
+            offset = 0
+            sampleBytes = 0
+        }
+        guard try handle.seekToEnd() == UInt64(offset) else { throw CocoaError(.fileWriteUnknown) }
+        var url = partURL
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
+        report(force: true)
+    }
+
+    private func report(force: Bool = false) {
+        let now = Date().timeIntervalSince1970
+        if now - sampleTime >= 0.8 {
+            speed = Double(offset - sampleBytes) / (now - sampleTime)
+            sampleTime = now
+            sampleBytes = offset
+        }
+        if force || now - lastEmit >= Double(AppConstants.progressUiThrottleMs) / 1000 {
+            lastEmit = now
+            onProgress(ProgressEvent(downloadedBytes: offset, totalBytes: total, speedBytesPerSec: speed))
+        }
+        if force || now - lastFlush >= Double(AppConstants.progressDbFlushMs) / 1000 {
+            lastFlush = now
+            DownloadDB.shared.updateProgress(id: taskId, downloadedBytes: offset, totalBytes: total)
+        }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        guard !finished, let part = window.first(where: { $0.task === dataTask }),
+              let http = response as? HTTPURLResponse else {
             completionHandler(.cancel)
-            deliverOnce(.cancelledByPause)
+            finish(.transientError("无效的媒体响应"))
             return
         }
-        guard let http = response as? HTTPURLResponse else {
+        func reject(_ outcome: WorkerOutcome) {
             completionHandler(.cancel)
-            deliverOnce(.transientError("非 HTTP 响应"))
-            return
+            finish(outcome)
         }
-
         let status = http.statusCode
-        let contentLength = http.value(forHTTPHeaderField: "Content-Length")
-        let contentRange = http.value(forHTTPHeaderField: "Content-Range")
-        let localOnDisk = DownloadDB.shared.partialBytes(taskId: taskId)
-
-        if status == 403 {
-            completionHandler(.cancel)
-            // For images we follow fallback ladder before refreshing URL; videos refresh direct link via ParseEngine.
-            if !imageFallbackList.isEmpty && imageTierIndex < imageFallbackList.count - 1 && imageFallbackList.count > 1 {
-                deliverOnce(.needImageFallback)
-            } else {
-                deliverOnce(.needUrlRefresh)
-            }
-            return
+        let range = http.value(forHTTPHeaderField: "Content-Range")
+        let length = http.value(forHTTPHeaderField: "Content-Length").flatMap(Int64.init)
+        if (status == 403 || status == 404) && canFallback { return reject(.needImageFallback) }
+        if status == 403 { return reject(.needUrlRefresh) }
+        if status == 416, total < 0, offset > 0, range == "bytes */\(offset)" {
+            total = offset
+            return reject(.finished)
         }
-        if status == 404, !imageFallbackList.isEmpty, imageTierIndex < imageFallbackList.count - 1 {
-            completionHandler(.cancel)
-            deliverOnce(.needImageFallback)
-            return
-        }
-
-        if status != 200 && status != 206 {
-            completionHandler(.cancel)
-            deliverOnce(.httpError(status: status))
-            return
-        }
-
+        if status == 416 || status == 400 && part.end != nil { return reject(.rangeMismatch) }
+        if status != 200 && status != 206 { return reject(.httpError(status: status)) }
+        guard http.mimeType != "text/html" else { return reject(.transientError("未返回媒体文件")) }
         do {
-            let p = try RangeSupport.makePlan(statusCode: status, localBytes: localOnDisk, contentLength: contentLength, contentRange: contentRange)
-            self.plan = p
-            self.writeOffset = p.writeOffset
-
-            let fm = FileManager.default
-            if p.action == .overwriteTruncate || !fm.fileExists(atPath: partURL.path) {
-                fm.createFile(atPath: partURL.path, contents: nil)
+            if status == 200 {
+                // Only the initial request may take the single-stream fallback.
+                guard file == nil else { return reject(.rangeMismatch) }
+                total = length ?? -1
+                part.streaming = true
+                try openFile(truncate: true)
+            } else {
+                guard let end = part.end, let cr = RangeSupport.parseContentRange(range),
+                      cr.start == part.start, cr.end >= cr.start, cr.end <= end,
+                      total <= 0 || cr.total == total else { return reject(.rangeMismatch) }
+                if let size = cr.total {
+                    guard size > cr.end, cr.end == min(end, size - 1) else { return reject(.rangeMismatch) }
+                    total = size
+                }
+                if let etag = http.value(forHTTPHeaderField: "ETag"), !etag.hasPrefix("W/") {
+                    if let validator, validator != etag { return reject(.rangeMismatch) }
+                    validator = etag
+                }
+                part.expected = cr.end - cr.start + 1
+                guard length == nil || length == part.expected else { return reject(.rangeMismatch) }
+                try openFile(truncate: false)
             }
-            let fh = try FileHandle(forWritingTo: partURL)
-            try fh.seek(toOffset: UInt64(p.writeOffset))
-            self.fileHandle = fh
-
-            // Ensure excluded from iCloud backup
-            var mutableUrl = partURL
-            var rv = URLResourceValues()
-            rv.isExcludedFromBackup = true
-            try? mutableUrl.setResourceValues(rv)
-
-            windowStartTime = Date().timeIntervalSince1970
-            windowStartBytes = p.writeOffset
-            lastMeasuredSpeed = 0
-            lastDbFlushTime = Date().timeIntervalSince1970
-            lastProgressEmitTime = lastDbFlushTime
-
-            if p.action == .overwriteTruncate && localOnDisk > 0 {
-                DiagnosticsKit.shared.log("download", "服务端返回 200 忽略 Range，已清空重下 task=\(taskId)")
-            }
-
             completionHandler(.allow)
-            onProgress(ProgressEvent(downloadedBytes: p.writeOffset, totalBytes: p.totalBytes, speedBytesPerSec: 0))
-        } catch RangePlanError.rangeStartMismatch {
-            completionHandler(.cancel)
-            deliverOnce(.rangeMismatch)
         } catch {
-            completionHandler(.cancel)
-            deliverOnce(.transientError(error.localizedDescription))
+            reject(.transientError("无法打开临时文件"))
         }
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        if isCancelled() {
-            dataTask.cancel()
-            deliverOnce(.cancelledByPause)
-            return
-        }
-        guard let fh = fileHandle else { return }
-        do {
-            try fh.write(contentsOf: data)
-            writeOffset += Int64(data.count)
-
-            let now = Date().timeIntervalSince1970
-            let elapsed = now - windowStartTime
-            // UI updates and speed samples run on different intervals. Keep the last complete sample.
-            if elapsed >= 0.8 {
-                lastMeasuredSpeed = Double(writeOffset - windowStartBytes) / elapsed
-                windowStartTime = now
-                windowStartBytes = writeOffset
-            }
-
-            if now - lastProgressEmitTime >= Double(AppConstants.progressUiThrottleMs) / 1000.0 {
-                lastProgressEmitTime = now
-                onProgress(ProgressEvent(downloadedBytes: writeOffset, totalBytes: plan.totalBytes, speedBytesPerSec: lastMeasuredSpeed))
-            }
-            if now - lastDbFlushTime >= Double(AppConstants.progressDbFlushMs) / 1000.0 {
-                lastDbFlushTime = now
-                DownloadDB.shared.updateProgress(id: taskId, downloadedBytes: writeOffset, totalBytes: plan.totalBytes)
-            }
-        } catch {
-            dataTask.cancel()
-            deliverOnce(.transientError("写盘失败: \(error.localizedDescription)"))
+        guard !finished, let part = window.first(where: { $0.task === dataTask }) else { return }
+        if part.streaming {
+            do {
+                try file?.write(contentsOf: data)
+                offset += Int64(data.count)
+                report()
+            } catch { finish(.transientError("写盘失败")) }
+        } else if part.data.count + data.count <= part.expected {
+            part.data.append(data)
+        } else {
+            finish(.rangeMismatch)
         }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        if let fh = fileHandle {
-            try? fh.synchronize()
-            try? fh.close()
-            fileHandle = nil
-        }
-
-        if isCancelled() {
-            DownloadDB.shared.updateProgress(id: taskId, downloadedBytes: DownloadDB.shared.partialBytes(taskId: taskId), totalBytes: plan.totalBytes)
-            deliverOnce(.cancelledByPause)
-            return
-        }
-
-        let actual = DownloadDB.shared.partialBytes(taskId: taskId)
+        MediaRequests.complete(task)
+        guard !finished, let part = window.first(where: { $0.task === task }) else { return }
         if let error {
-            let ns = error as NSError
-            if ns.code == NSURLErrorCancelled {
-                deliverOnce(.cancelledByPause)
+            if !part.streaming, part.end != nil, !part.retried, let request = task.originalRequest {
+                part.retried = true
+                part.data.removeAll()
+                part.task = session.dataTask(with: request)
+                MediaRequests.enqueue(part.task)
                 return
             }
-            // Persist real progress on interruption
-            DownloadDB.shared.updateProgress(id: taskId, downloadedBytes: actual, totalBytes: plan.totalBytes)
-            deliverOnce(.transientError(error.localizedDescription))
-            return
+            return finish(.transientError(error.localizedDescription))
         }
-
-        // Early EOF check: server closed stream before full total
-        if plan.totalBytes > 0 && actual < plan.totalBytes {
-            DownloadDB.shared.updateProgress(id: taskId, downloadedBytes: actual, totalBytes: plan.totalBytes)
-            deliverOnce(.transientError("传输提前中断（\(actual)/\(plan.totalBytes)）"))
-            return
+        if part.streaming {
+            if total < 0 { total = offset }
+            return finish(.finished)
         }
-
-        DownloadDB.shared.updateProgress(id: taskId, downloadedBytes: actual, totalBytes: plan.totalBytes)
-        deliverOnce(.finished)
-    }
-
-    func advanceImageTier() -> (url: String, startOffset: Int64)? {
-        guard imageTierIndex + 1 < imageFallbackList.count else { return nil }
-        imageTierIndex += 1
-        // Switching image name tier changes byte content -> MUST restart from 0
-        DownloadDB.removePartialFile(taskId: taskId)
-        let url = imageFallbackList[imageTierIndex]
-        self.remoteURL = URL(string: url) ?? self.remoteURL
-        self.localBytesStart = 0
-        return (url, 0)
-    }
-
-    func restartForRangeMismatchOnce() -> Bool {
-        DownloadDB.removePartialFile(taskId: taskId)
-        self.localBytesStart = 0
-        return true
+        guard part.expected > 0, part.data.count == part.expected else {
+            return finish(.transientError("分片提前中断"))
+        }
+        part.complete = true
+        // Later ranges can finish first. Never create a hole in the resumable prefix.
+        do {
+            while let first = window.first, first.complete {
+                guard first.start == offset else { return finish(.rangeMismatch) }
+                try file?.write(contentsOf: first.data)
+                offset += first.expected
+                window.removeFirst()
+                report()
+            }
+        } catch { return finish(.transientError("写盘失败")) }
+        if offset == total { return finish(.finished) }
+        if window.isEmpty { next = offset }
+        let limit = RangeSupport.width(threads, total: total)
+        while window.count < limit && (total < 0 || next < total) {
+            let end = next + 1024 * 1024 - 1
+            issue(end: total > 0 ? min(total - 1, end) : end)
+        }
     }
 }
